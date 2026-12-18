@@ -8,20 +8,20 @@ const CARD = {
   detail: 'ls -la /home/me/work/shop && git status --short && npm test -- --runInBand',
 };
 
-async function show(page, size, { width = 900, height = 500 } = {}) {
+async function show(page, size, { width = 900, height = 500, card = CARD, display = {} } = {}) {
   await page.setViewportSize({ width, height });
   await page.goto('/panel/style.css');
-  await page.evaluate((approvalTextSize) => {
+  await page.evaluate(({ approvalTextSize, extra }) => {
     localStorage.clear();
     localStorage.setItem('pb-demo-config', JSON.stringify({
       night: { enabled: false }, rules: [], shortcuts: [],
-      display: { idleReturnSec: 0, ...(approvalTextSize == null ? {} : { approvalTextSize }) },
+      display: { idleReturnSec: 0, ...extra, ...(approvalTextSize == null ? {} : { approvalTextSize }) },
       pages: [{ id: 'p', title: 'P', widgets: [{ id: 'n', type: 'note', x: 0, y: 0, w: 12, h: 6, options: { text: 'Note' } }] }],
     }));
-  }, size);
+  }, { approvalTextSize: size, extra: display });
   await page.goto('/panel/');
   await expect(page.locator('.w-note')).toBeVisible();
-  await page.evaluate((c) => window.PhoneBoxDemo.ask(c), CARD);
+  await page.evaluate((c) => window.PhoneBoxDemo.ask(c), card);
   await expect(page.locator('#approval')).toBeVisible();
 }
 
@@ -56,9 +56,11 @@ test('an explicit 100 % is the same as the default', async ({ page }) => {
 });
 
 test('200 % doubles the card text, padding and buttons and leaves the rest of the panel alone', async ({ page }) => {
-  await show(page, 100);
+  // a wide screen, so the fit never lowers the scale and the sizes do not depend on the installed fonts
+  const wide = { width: 1280, height: 800 };
+  await show(page, 100, wide);
   const base = await measure(page);
-  await show(page, 200);
+  await show(page, 200, wide);
   expect(await page.locator('#approval').evaluate((el) => el.style.getPropertyValue('--approval-scale'))).toBe('2');
   const big = await measure(page);
   expect([big.tool, big.detail, big.head, big.padTop, big.padLeft, big.allowFont]).toEqual([52, 25, 26, 28, 36, 34]);
@@ -68,9 +70,9 @@ test('200 % doubles the card text, padding and buttons and leaves the rest of th
 });
 
 test('150 % scales by one and a half and a value out of range is 100 %', async ({ page }) => {
-  await show(page, 150);
+  await show(page, 150, { width: 1280, height: 800 });
   expect((await measure(page)).tool).toBe(39);
-  await show(page, 250);
+  await show(page, 250, { width: 1280, height: 800 });
   expect((await measure(page)).tool).toBe(26);
 });
 
@@ -107,4 +109,52 @@ test('200 % on a short screen is lowered until the whole card fits, buttons and 
   }
   const lines = await page.locator('#apDetail').evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).fontSize));
   expect(lines).toBeGreaterThanOrEqual(2.9);
+});
+
+const scaleOf = (page) => page.locator('#approval').evaluate((el) => Number(el.style.getPropertyValue('--approval-scale') || 1));
+
+test('200 % at 900x500 settles on a scale between 1 and 2 with the whole card in view', async ({ page }) => {
+  await show(page, 200, { width: 900, height: 500 });
+  const scale = await scaleOf(page);
+  expect(scale).toBeGreaterThan(1);
+  expect(scale).toBeLessThanOrEqual(2);
+  const card = await page.locator('#approval .ap-card').boundingBox();
+  for (const id of ['apDeny', 'apAllow']) {
+    const b = await page.locator('#' + id).boundingBox();
+    expect(b.y).toBeGreaterThanOrEqual(card.y - 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(card.y + card.height + 1);
+  }
+});
+
+const QUESTION = {
+  tool: 'Claude has a question', detail: 'Which UI library should the new screen use?', source: 'Claude Code', project: 'shop', cwd: '/home/me/work/shop',
+  kind: 'question', reply: true,
+  options: ['React', 'Vue', 'Svelte', 'Solid'].map((v) => ({ value: v, label: v, description: v + ' components with their own state and router' })),
+};
+
+for (const [width, height] of [[640, 360], [900, 500]]) {
+  test(`a question card at 200 % on ${width}x${height} keeps its choices and buttons in view`, async ({ page }) => {
+    await show(page, 200, { width, height, card: QUESTION });
+    const first = page.locator('#apChoices .ap-opt').first();
+    await expect(first).toBeVisible();
+    const { list, opt } = await page.locator('#apChoices').evaluate((el) => ({ list: el.clientHeight, opt: el.firstElementChild.offsetHeight }));
+    expect(list).toBeGreaterThanOrEqual(opt);
+    const card = await page.locator('#approval .ap-card').boundingBox();
+    const b = await first.boundingBox();
+    expect(b.y).toBeGreaterThanOrEqual(card.y - 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(card.y + card.height + 1);
+  });
+}
+
+test('with the controls on the left, a three-button card at 200 % keeps its countdown and buttons inside the card', async ({ page }) => {
+  await show(page, 200, { width: 640, height: 360, card: { ...CARD, always: true }, display: { controlsSide: 'left' } });
+  await expect(page.locator('body.controls-left')).toHaveCount(1);
+  await expect(page.locator('#apAlways')).toBeVisible();
+  const card = await page.locator('#approval .ap-card').boundingBox();
+  for (const id of ['apTime', 'apDeny', 'apAlways', 'apAllow']) {
+    const b = await page.locator('#' + id).boundingBox();
+    if (!b) continue; // an empty countdown has no box
+    expect(b.y, id).toBeGreaterThanOrEqual(card.y - 1);
+    expect(b.y + b.height, id).toBeLessThanOrEqual(card.y + card.height + 1);
+  }
 });

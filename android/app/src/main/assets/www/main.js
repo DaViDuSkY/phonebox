@@ -2609,6 +2609,7 @@ export function renderApproval() {
   $('apPattern').hidden = !pattern;
   box.hidden = false;
   fitApproval();
+  requestAnimationFrame(fitApproval); // the panel's own layout (docked bars) settles a frame later
   tickApproval();
 }
 
@@ -2622,7 +2623,18 @@ function fitApproval() {
   const set = () => (s === 1 ? box.style.removeProperty('--approval-scale') : box.style.setProperty('--approval-scale', String(s)));
   set();
   if (box.hidden || !card) return;
-  const cramped = () => card.scrollHeight > card.clientHeight + 1
+  const choices = $('apChoices');
+  // the answers shrink first (flex:1; min-height:0): cramped when the list is shorter than its first option
+  const choicesCut = () => !choices.hidden && !!choices.firstElementChild && choices.clientHeight < choices.firstElementChild.offsetHeight;
+  // the footer (countdown, buttons) pushed past the card's top or bottom edge, e.g. with the controls on the side
+  const footOut = () => {
+    const c = card.getBoundingClientRect();
+    return [...card.querySelectorAll('.ap-foot, .ap-foot > *')].some((el) => {
+      const r = el.getClientRects().length && el.getBoundingClientRect();
+      return r && (r.top < c.top - 1 || r.bottom > c.bottom + 1);
+    });
+  };
+  const cramped = () => card.scrollHeight > card.clientHeight + 1 || choicesCut() || footOut()
     || (!detail.hidden && detail.clientHeight + 1 < parseFloat(getComputedStyle(detail).fontSize) * 3);
   while (s > 1 && cramped()) { s = Math.max(1, Math.round(s * 10 - 1) / 10); set(); }
 }
@@ -4181,6 +4193,7 @@ export function applyPageBar() {
   // a docked bar changes the size of the pages: keep the current one in place
   if (reflow) requestAnimationFrame(() => goPage(curPage, true));
   fitPageBar();
+  fitApproval(); // the card's room changed with the classes above, so fit it after they are on
 }
 /** Adds .pb-tight when a bottom/top page bar does not fit the screen, so only the current page keeps its name (#553). */
 export function fitPageBar() {
