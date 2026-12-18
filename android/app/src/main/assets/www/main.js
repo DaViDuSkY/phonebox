@@ -2608,8 +2608,37 @@ export function renderApproval() {
   $('apPattern').textContent = pattern;
   $('apPattern').hidden = !pattern;
   box.hidden = false;
+  fitApproval();
+  requestAnimationFrame(fitApproval); // the panel's own layout (docked bars) settles a frame later
   tickApproval();
 }
+
+// Approval card text size (#1924): the chosen scale, lowered in steps of 10 % while the card would not fit the screen
+// (its buttons pushed past the edge, or the command box left with less than a line), so a short landscape phone still
+// shows the whole card. 100 % removes the variable.
+let approvalScale = 1;
+function fitApproval() {
+  const box = $('approval'), card = box.querySelector('.ap-card'), detail = $('apDetail');
+  let s = approvalScale;
+  const set = () => (s === 1 ? box.style.removeProperty('--approval-scale') : box.style.setProperty('--approval-scale', String(s)));
+  set();
+  if (box.hidden || !card) return;
+  const choices = $('apChoices');
+  // the answers shrink first (flex:1; min-height:0): cramped when the list is shorter than its first option
+  const choicesCut = () => !choices.hidden && !!choices.firstElementChild && choices.clientHeight < choices.firstElementChild.offsetHeight;
+  // the footer (countdown, buttons) pushed past the card's top or bottom edge, e.g. with the controls on the side
+  const footOut = () => {
+    const c = card.getBoundingClientRect();
+    return [...card.querySelectorAll('.ap-foot, .ap-foot > *')].some((el) => {
+      const r = el.getClientRects().length && el.getBoundingClientRect();
+      return r && (r.top < c.top - 1 || r.bottom > c.bottom + 1);
+    });
+  };
+  const cramped = () => card.scrollHeight > card.clientHeight + 1 || choicesCut() || footOut()
+    || (!detail.hidden && detail.clientHeight + 1 < parseFloat(getComputedStyle(detail).fontSize) * 3);
+  while (s > 1 && cramped()) { s = Math.max(1, Math.round(s * 10 - 1) / 10); set(); }
+}
+window.addEventListener('resize', fitApproval);
 
 // One button per answer the question offers. paintChoice (re)builds the
 // button's content, so the confirm arm can put "tap again" on it and take it off.
@@ -4164,6 +4193,7 @@ export function applyPageBar() {
   // a docked bar changes the size of the pages: keep the current one in place
   if (reflow) requestAnimationFrame(() => goPage(curPage, true));
   fitPageBar();
+  fitApproval(); // the card's room changed with the classes above, so fit it after they are on
 }
 /** Adds .pb-tight when a bottom/top page bar does not fit the screen, so only the current page keeps its name (#553). */
 export function fitPageBar() {
@@ -5302,6 +5332,9 @@ export function applyDisplay() {
   document.body.style.setProperty('--global-tile-fill', String(Math.max(0, Math.min(100, fill)) / 100));
   document.body.classList.toggle('no-shadows', d.noShadows === true);
   document.body.classList.toggle('page-edges-cutout', d.pageEdgesCutout === true);
+  // Approval card text size (#1924): the card's text, padding and buttons scale together (fitApproval)
+  approvalScale = Number.isInteger(d.approvalTextSize) && d.approvalTextSize > 100 && d.approvalTextSize <= 200 ? d.approvalTextSize / 100 : 1;
+  fitApproval();
   applyPageSwipe();
   if (langChanged) { buildLayout(); renderApproval(); }
   ringSettle(); // the ring switched on or off, or reduced motion changed under it

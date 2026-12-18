@@ -2359,42 +2359,42 @@ body[data-theme="white"] .cpt-bar { background: var(--line); }
 /* ---------- permission prompt ---------- */
 #approval { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; background: rgba(4, 5, 8, .88); display: flex; align-items: center; justify-content: center; padding: 14px var(--pad-r) 14px var(--pad-l); }
 .ap-card {
-  width: 100%; height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px;
+  width: 100%; height: 100%; display: flex; flex-direction: column; gap: calc(6px * var(--approval-scale, 1)); padding: calc(14px * var(--approval-scale, 1)) calc(18px * var(--approval-scale, 1));
   border-radius: 22px; background: #10131a; border: 1px solid rgba(217, 119, 87, .55);
   box-shadow: 0 0 0 4px rgba(217, 119, 87, .12), 0 20px 60px rgba(0, 0, 0, .6);
 }
-.ap-head { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
-.ap-logo { color: #d97757; font-size: 16px; }
+.ap-head { display: flex; align-items: center; gap: calc(7px * var(--approval-scale, 1)); font-size: calc(13px * var(--approval-scale, 1)); color: var(--muted); }
+.ap-logo { color: #d97757; font-size: calc(16px * var(--approval-scale, 1)); }
 .ap-logo.opencode { color: #a78bfa; }
 .ap-logo.codex { color: #67e8f9; }
 .ap-logo.claude { color: #d97757; }
 .ap-logo.workbuddy { color: #34d399; }
 .ap-logo.agent { color: #a78bfa; }
 .ap-sep { color: var(--dim); }
-.ap-context { min-width: 0; display: flex; align-items: baseline; gap: 7px; font-size: 12px; color: var(--muted); }
-#apProject { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 650; }
-#apCwd { flex: 1 1 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--muted); font: 11.5px/1.3 "Roboto Mono", monospace; white-space: normal; overflow-wrap: anywhere; }
+.ap-context { min-width: 0; display: flex; align-items: baseline; gap: calc(7px * var(--approval-scale, 1)); font-size: calc(12px * var(--approval-scale, 1)); color: var(--muted); }
+#apProject { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: calc(13px * var(--approval-scale, 1)); font-weight: 650; }
+#apCwd { flex: 1 1 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--muted); font: calc(11.5px * var(--approval-scale, 1))/1.3 "Roboto Mono", monospace; white-space: normal; overflow-wrap: anywhere; }
 #apCwd:empty { display: none; }
 /* a card from Claude Code on another machine */
 .ap-remote[hidden] { display: none; }
-.ap-remote { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px;
+.ap-remote { font-size: calc(11px * var(--approval-scale, 1)); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: calc(2px * var(--approval-scale, 1)) calc(7px * var(--approval-scale, 1)); border-radius: 6px;
   color: #93c5fd; background: rgba(96, 165, 250, .14); border: 1px solid rgba(96, 165, 250, .35); }
 .ap-count:empty { display: none; }
-.ap-count { margin-inline-start: auto; font-size: 12px; padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, .08); }
-.ap-tool { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
-.ap-desc { font-size: 13px; color: var(--muted); }
+.ap-count { margin-inline-start: auto; font-size: calc(12px * var(--approval-scale, 1)); padding: calc(2px * var(--approval-scale, 1)) calc(8px * var(--approval-scale, 1)); border-radius: 8px; background: rgba(255, 255, 255, .08); }
+.ap-tool { font-size: calc(26px * var(--approval-scale, 1)); font-weight: 600; letter-spacing: -0.01em; }
+.ap-desc { font-size: calc(13px * var(--approval-scale, 1)); color: var(--muted); }
 .ap-desc:empty { display: none; }
-.ap-risk { padding: 6px 10px; border-radius: 10px; background: rgba(239, 68, 68, .12); border: 1px solid rgba(239, 68, 68, .4); color: #fca5a5; font-size: 12px; font-weight: 600; }
-.ap-detail { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 12px; background: #06080b; border: 1px solid var(--line);
-  font: 12.5px/1.45 "Roboto Mono", monospace; color: #d5dce5; white-space: pre-wrap; word-break: break-word; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
-.ap-detail-toggle { margin: -4px 0 0; padding: 4px; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; text-align: start; cursor: pointer; }
+.ap-risk { padding: calc(6px * var(--approval-scale, 1)) calc(10px * var(--approval-scale, 1)); border-radius: 10px; background: rgba(239, 68, 68, .12); border: 1px solid rgba(239, 68, 68, .4); color: #fca5a5; font-size: calc(12px * var(--approval-scale, 1)); font-weight: 600; }
+.ap-detail { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: calc(10px * var(--approval-scale, 1)) calc(12px * var(--approval-scale, 1)); border-radius: 12px; background: #06080b; border: 1px solid var(--line);
+  font: calc(12.5px * var(--approval-scale, 1))/1.45 "Roboto Mono", monospace; color: #d5dce5; white-space: pre-wrap; word-break: break-word; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
+.ap-detail-toggle { margin: calc(-4px * var(--approval-scale, 1)) 0 0; padding: calc(4px * var(--approval-scale, 1)); border: 0; background: transparent; color: var(--muted); font-size: calc(12px * var(--approval-scale, 1)); font-weight: 600; text-align: start; cursor: pointer; }
 .ap-detail-toggle:active { color: var(--text); }
 /* What Allow always would save (OpenCode's proposed pattern), shown so the card says what it agrees to. */
-.ap-pattern { font-size: 12px; color: var(--muted); }
+.ap-pattern { font-size: calc(12px * var(--approval-scale, 1)); color: var(--muted); }
 .ap-pattern:empty { display: none; }
-.ap-foot { display: flex; align-items: center; gap: 12px; }
-.ap-time { flex: 1; font-size: 12px; color: var(--dim); }
-.ap-btn { min-width: 150px; padding: 14px 22px; border-radius: 14px; font-size: 17px; font-weight: 700; }
+.ap-foot { display: flex; align-items: center; gap: calc(12px * var(--approval-scale, 1)); }
+.ap-time { flex: 1; font-size: calc(12px * var(--approval-scale, 1)); color: var(--dim); }
+.ap-btn { min-width: 150px; padding: calc(14px * var(--approval-scale, 1)) calc(22px * var(--approval-scale, 1)); border-radius: 14px; font-size: calc(17px * var(--approval-scale, 1)); font-weight: 700; }
 .ap-btn.deny { background: rgba(239, 68, 68, .16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, .4); }
 .ap-btn.always { background: rgba(34, 197, 94, .13); color: #86efac; border: 1px solid rgba(34, 197, 94, .4); }
 .ap-btn.allow { background: #22c55e; color: #052e14; }
@@ -2402,20 +2402,20 @@ body[data-theme="white"] .cpt-bar { background: var(--line); }
 .ap-btn:disabled { opacity: .4; }
 /* OpenCode's third button (Allow always): three buttons share the row, so they give up
    their fixed width; the countdown stays visible, shrunken. */
-#approval.with-always .ap-btn { min-width: 0; flex: 1; padding: 14px 8px; }
+#approval.with-always .ap-btn { min-width: 0; flex: 1; padding: calc(14px * var(--approval-scale, 1)) calc(8px * var(--approval-scale, 1)); }
 /* Agent questions (OpenCode forms): the question steps aside and the answers take the space. */
 #approval.with-choices .ap-detail { flex: 0 0 auto; max-height: 26%; }
-#approval.with-choices .ap-choices { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
-.ap-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 12px 16px; border-radius: 14px;
-  background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
-.ap-opt small { font-size: 12px; font-weight: 400; color: var(--muted); }
+#approval.with-choices .ap-choices { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: calc(8px * var(--approval-scale, 1)); touch-action: pan-y; }
+.ap-opt { display: flex; flex-direction: column; align-items: flex-start; gap: calc(2px * var(--approval-scale, 1)); text-align: start; padding: calc(12px * var(--approval-scale, 1)) calc(16px * var(--approval-scale, 1)); border-radius: 14px;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--text); font-size: calc(15px * var(--approval-scale, 1)); font-weight: 600; }
+.ap-opt small { font-size: calc(12px * var(--approval-scale, 1)); font-weight: 400; color: var(--muted); }
 .ap-opt:active { transform: scale(.98); }
 .ap-opt:disabled { opacity: .4; }
-.ap-custom { display: flex; gap: 8px; align-items: stretch; }
-.ap-custom input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; background: #06080b; border: 1px solid var(--line);
-  color: var(--text); font: inherit; font-size: 15px; -webkit-user-select: text; user-select: text; }
+.ap-custom { display: flex; gap: calc(8px * var(--approval-scale, 1)); align-items: stretch; }
+.ap-custom input { flex: 1; min-width: 0; padding: calc(12px * var(--approval-scale, 1)) calc(14px * var(--approval-scale, 1)); border-radius: 14px; background: #06080b; border: 1px solid var(--line);
+  color: var(--text); font: inherit; font-size: calc(15px * var(--approval-scale, 1)); -webkit-user-select: text; user-select: text; }
 .ap-custom input:focus { outline: none; border-color: rgba(34, 197, 94, .5); }
-.ap-custom .ap-btn { min-width: 0; padding: 12px 18px; font-size: 15px; }
+.ap-custom .ap-btn { min-width: 0; padding: calc(12px * var(--approval-scale, 1)) calc(18px * var(--approval-scale, 1)); font-size: calc(15px * var(--approval-scale, 1)); }
 
 /* ---------- night ---------- */
 #night { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; color: #4a3a33; }
@@ -2759,7 +2759,7 @@ body.controls-top #ptitle { top: 34px; }
 body.controls-top .page { padding-top: max(17px, var(--shift-clear-top, 0px)); padding-bottom: 10px; }
 /* the header stays first; the buttons come right after it, above the request */
 body.controls-top .ap-head { order: -2; }
-body.controls-top .ap-foot { order: -1; margin-bottom: 4px; }
+body.controls-top .ap-foot { order: -1; margin-bottom: calc(4px * var(--approval-scale, 1)); }
 /* Settings › Display › controls on a side (#1116): the same controls stacked down the left or right edge */
 #dots.dots-vertical {
   flex-direction: column; top: 50%; bottom: auto; transform: translateY(-50%); padding: 4px 0;
@@ -2779,25 +2779,25 @@ body.controls-left:not(.pagebar-docked):not(.dots-hidden) .page { padding-left: 
 body.controls-right:not(.pagebar-docked):not(.dots-hidden) .page { padding-right: max(calc(env(safe-area-inset-right) + 26px), var(--shift-clear-right, 0px)); padding-bottom: 10px; }
 /* the prompt's buttons get a column of their own beside the request */
 body.controls-left .ap-card, body.controls-right .ap-card { --ap-col: clamp(88px, 24vw, 160px); position: relative; }
-body.controls-left .ap-card { padding-left: calc(var(--ap-col) + 30px); }
-body.controls-right .ap-card { padding-right: calc(var(--ap-col) + 30px); }
+body.controls-left .ap-card { padding-left: calc(var(--ap-col) + 30px * var(--approval-scale, 1)); }
+body.controls-right .ap-card { padding-right: calc(var(--ap-col) + 30px * var(--approval-scale, 1)); }
 body.controls-left .ap-foot, body.controls-right .ap-foot {
-  position: absolute; top: 14px; bottom: 14px; left: 18px; width: var(--ap-col);
+  position: absolute; top: calc(14px * var(--approval-scale, 1)); bottom: calc(14px * var(--approval-scale, 1)); left: calc(18px * var(--approval-scale, 1)); width: var(--ap-col);
   flex-direction: column; justify-content: center; align-items: stretch;
 }
-body.controls-right .ap-foot { left: auto; right: 18px; }
+body.controls-right .ap-foot { left: auto; right: calc(18px * var(--approval-scale, 1)); }
 body.controls-left .ap-foot .ap-time, body.controls-right .ap-foot .ap-time { flex: none; text-align: center; }
 body.controls-left .ap-foot .ap-btn, body.controls-right .ap-foot .ap-btn,
 body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.with-always .ap-btn {
-  flex: none; min-width: 0; padding: 14px 6px; overflow-wrap: anywhere;
+  flex: none; min-width: 0; padding: calc(14px * var(--approval-scale, 1)) calc(6px * var(--approval-scale, 1)); overflow-wrap: anywhere;
 }
 /* too short for a column of up to three buttons: the prompt keeps its usual row along the bottom */
 @media (max-height: 300px) {
-  body.controls-left .ap-card, body.controls-right .ap-card { padding: 14px 18px; }
+  body.controls-left .ap-card, body.controls-right .ap-card { padding: calc(14px * var(--approval-scale, 1)) calc(18px * var(--approval-scale, 1)); }
   body.controls-left .ap-foot, body.controls-right .ap-foot { position: static; width: auto; flex-direction: row; align-items: center; }
   body.controls-left .ap-foot .ap-time, body.controls-right .ap-foot .ap-time { flex: 1; text-align: start; }
   body.controls-left .ap-foot .ap-btn, body.controls-right .ap-foot .ap-btn,
-  body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.with-always .ap-btn { flex: 1; padding: 14px 8px; }
+  body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.with-always .ap-btn { flex: 1; padding: calc(14px * var(--approval-scale, 1)) calc(8px * var(--approval-scale, 1)); }
 }
 
 /* Spectrum bars (widgets/spectrum.js) */
