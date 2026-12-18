@@ -60,7 +60,7 @@ PhoneBox, tam ekran bir **Android uygulamasını** küçük bir **masaüstü aja
 | **PC izleme** | CPU, GPU, RAM, diskler, ağ ve ping; grafikler, GPU detayları ve işlem kontrolleri |
 | **Yapay zekâ kodlama** | Claude, Codex ve Antigravity kotaları, sıfırlama süreleri ve tüketim tahminleri; yerel Claude Code ve Codex oturumları; GitHub incelemeleri ve CI durumu |
 | **Dokunmatik kontroller** | Uygulama ve URL kısayolları, tuş kombinasyonları ve makrolar; [Control Deck](CONTROL-DECK.md) üzerinden uygulama sesi, mikrofon, medya, OBS ve sistem kontrolleri |
-| **Günlük kullanım** | Şimdi Oynatılıyor, internet radyosu, saatler, hava durumu, takvimler, notlar, kontrol listeleri, pomodoro ve zamanlayıcılar |
+| **Günlük kullanım** | Şimdi çalıyor, internet radyosu, saatler, hava durumu, takvimler, notlar, kontrol listeleri, pomodoro ve zamanlayıcılar |
 | **Otomasyon** | Webhook değerleri ve bildirimler, Home Assistant kontrolleri ve bilgisayardaki etkinliğe tepki veren kurallar |
 
 Model, zamanlama ve token ayrıntıları için bir yapay zekâ oturumuna dokunun. Telefondan **İzin ver** veya **Reddet** yanıtı vermek için Claude Code izin istemlerini etkinleştirin. İsteğe bağlı [CodexBar entegrasyonu](GUIDE.md#widgets) kota sağlayıcıları ve maliyet özeti ekler.
@@ -115,7 +115,7 @@ Home, System, AI quotas, Sessions, Music, Planner, Automation veya Control Deck 
 | Ana Sayfa | Yapay zekâ oturumları |
 |---|---|
 | ![Saat, hava durumu, medya ve PC metrikleri](screenshots/home.png) | ![Kodlama oturumları ve GitHub etkinliği](screenshots/work.png) |
-| **Sistem** | **Düzen düzenleyici** |
+| **Sistem** | **Yerleşim düzenleyici** |
 | ![CPU, GPU, bellek ve ağ grafikleri](screenshots/system.png) | ![Görsel düzenleyicide sayfalar ve widget ayarları](screenshots/settings-editor.png) |
 
 Ekran görüntüleri demo verileri kullanır. [Şablon galerisi ve widget'lara göz atın](GUIDE.md#pages--templates).

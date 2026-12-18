@@ -153,6 +153,10 @@ body.no-page-swipe #pager { touch-action: pan-y; }
   padding: max(10px, var(--shift-clear-top, 0px)) var(--pad-r)
     max(17px, var(--shift-clear-bottom, 0px)) var(--pad-l);
 }
+/* Settings › Display › Use the cutout strip (#1940): the page's sides without the safe-area insets, so pages reach
+   into the strip the window already draws under. The 10 / 17 px floors that keep the page dots clear, page buttons on
+   a side, a sub-page's back button and the burn-in shift keep their clearances. */
+body.page-edges-cutout .page { --pad-l: 14px; --pad-r: 14px; }
 .grid {
   height: 100%;
   display: grid;

@@ -136,9 +136,22 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
 #if !WINDOWS
         var service = KeychainService ?? (CredentialsPath == DefaultCredentialsPath ? "Claude Code-credentials" : null);
         if (OperatingSystem.IsMacOS() && service is not null)
-            return () => Sh.Run("security", "find-generic-password", "-s", service, "-w")?.Trim();
+            return () => ReadKeychainItem(service, Environment.UserName, args => Sh.Run("security", args));
 #endif
         return null;
+    }
+
+    /// <summary>
+    /// Reads a Claude Code Keychain item. Claude Code saves its sign-in under the user's account name, but an item with
+    /// the same service can also exist under another account (one saved as "unknown" that holds only MCP sign-ins,
+    /// #994), and <c>security</c> without <c>-a</c> returns whichever it finds first. So the user's own item is read
+    /// first; without one, the read is the one PhoneBox always made. Both are the same macOS user's items.
+    /// </summary>
+    internal static string? ReadKeychainItem(string service, string user, Func<string[], string?> run)
+    {
+        var own = user.Length > 0 ? run(["find-generic-password", "-s", service, "-a", user, "-w"]) : null;
+        // `security -w` prints an empty line for an item without a password: that counts as no item, too
+        return (string.IsNullOrWhiteSpace(own) ? run(["find-generic-password", "-s", service, "-w"]) : own)?.Trim();
     }
 
     /// <summary>The expiry of a Claude Code sign-in with an access token (0 when it has none), or null without one.</summary>

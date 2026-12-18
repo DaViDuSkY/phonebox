@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Linux: shortcuts see the whole desktop session after a boot** ([#1995](https://github.com/ersinkoc/phonebox/issues/1995)): an agent started by systemd before the desktop took only the display variables from the session, so a shortcut missed the rest (on Hyprland / Omarchy: `HYPRLAND_INSTANCE_SIGNATURE`, `QT_QPA_PLATFORMTHEME`, `OMARCHY_PATH`, the session's `PATH`) until the agent was restarted. It now takes every variable it lacks, adds the session's `PATH` folders after its own, and keeps looking for a minute after the display appears, as session start scripts import more. Reported by @Arianshabaani.
+
 - **Linux packages: the launcher opens Settings when it starts the agent** (follow-up of [#1955](https://github.com/ersinkoc/phonebox/pull/1955)): with the service off, PhoneBox from the applications menu starts the agent and then opens its settings page, as it already did while the service runs. The guide says when a saved port takes over, and to wait for the old agent to close after `pkill` before opening the launcher again.
 
 - **AI quotas and CodexBar: no flash every 30 seconds** ([#1976](https://github.com/ersinkoc/phonebox/issues/1976)): the cards are drawn again only when something on them changed, instead of on every quota poll and every 30 s tick. On Safari (an iPad on the Browser Panel) the redraw showed as a flash. Reported by @Wesleycoo007.

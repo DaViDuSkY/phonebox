@@ -199,9 +199,10 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
             Exception? failure = null;
             try
             {
-                var names = Gpus.ParseNvidiaNames(await RunAsync("nvidia-smi", "--query-gpu=index,name,driver_version --format=csv,noheader", ct));
+                var smi = NvidiaSmi(ToolProcess.Find); // looked up once per stream start, for the name query and the stream alike
+                var names = Gpus.ParseNvidiaNames(await RunAsync(smi, "--query-gpu=index,name,driver_version --format=csv,noheader", ct));
                 if (!Wanted()) continue; // turned off, or nothing reads the GPU any more: the stream is not started
-                var psi = new ProcessStartInfo("nvidia-smi",
+                var psi = new ProcessStartInfo(smi,
                     "--query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit,memory.used,memory.total,fan.speed,clocks.gr,clocks.mem " +
                     "--format=csv,noheader,nounits -lms 1000")
                 { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
@@ -1012,6 +1013,9 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
         catch { return "CPU"; }
 #endif
     }
+
+    /// <summary>The nvidia-smi to start: the full path when the usual folders hold one (a short-PATH user service, #1770), else the bare name.</summary>
+    internal static string NvidiaSmi(Func<string, string?> find) => find("nvidia-smi") ?? "nvidia-smi";
 
     private static async Task<string> RunAsync(string file, string args, CancellationToken ct)
     {

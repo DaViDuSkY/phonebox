@@ -146,4 +146,11 @@ public sealed class ToolProcessTests
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void NvidiaSmiUsesTheFoundPathAndFallsBackToTheBareName()
+    {
+        Assert.Equal("/usr/bin/nvidia-smi", SystemMonitor.NvidiaSmi(t => t == "nvidia-smi" ? "/usr/bin/nvidia-smi" : null));
+        Assert.Equal("nvidia-smi", SystemMonitor.NvidiaSmi(_ => null));
+    }
 }

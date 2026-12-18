@@ -1933,6 +1933,7 @@ codex</pre>
 <script src="../panel/locale-zz-screens-key.js"></script>
 <script src="../panel/locale-zz-lyric-styles.js"></script>
 <script src="../panel/locale-zz-packaged.js"></script>
+<script src="../panel/locale-zz-page-edges-cutout.js"></script>
 <script src="../panel/locale-zz-approval-scale.js"></script>
 <script src="../panel/i18n.js"></script>
 <script src="../panel/appearance.js"></script>
@@ -7990,6 +7991,25 @@ function appearanceEditor(owner, parents, label, widget = false) {
     if (!widget) numeric('gap', t('s.ap.gap'), 24, 8);
     numeric('padding', t('s.ap.padding'), 24, 12);
     if (!widget) numeric('pagePadding', t('s.ap.pagePadding'), 32, 14);
+    if (!widget && !parents().length) {
+      const cutout = h('input', {
+        type: 'checkbox',
+        id: 'pageEdgesCutout',
+        checked: cfg.display?.pageEdgesCutout === true,
+        'aria-labelledby': 'pageEdgesCutoutLabel',
+        'aria-describedby': 'pageEdgesCutoutHint',
+        onchange: e => {
+          cfg.display ??= {};
+          cfg.display.pageEdgesCutout = e.target.checked;
+          changed();
+        },
+      });
+      fields.push(h('div', { class: 'field' },
+        h('div', { class: 'row', style: { gap: '8px' } },
+          h('label', { class: 'switch' }, cutout, h('span')),
+          h('span', { id: 'pageEdgesCutoutLabel' }, t('s.display.pageEdgesCutout'))),
+        h('span', { class: 'hint', id: 'pageEdgesCutoutHint' }, t('s.display.pageEdgesCutoutHint'))));
+    }
     // A page's own album art tint (#1802): pages only. The global level is Display's, and a widget has no background.
     if (!widget && parents().length) {
       const levels = { off: t('s.artTint.off'), subtle: t('s.artTint.subtle'), vivid: t('s.artTint.vivid'), immersive: t('s.artTint.immersive') };
