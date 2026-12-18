@@ -2608,8 +2608,25 @@ export function renderApproval() {
   $('apPattern').textContent = pattern;
   $('apPattern').hidden = !pattern;
   box.hidden = false;
+  fitApproval();
   tickApproval();
 }
+
+// Approval card text size (#1924): the chosen scale, lowered in steps of 10 % while the card would not fit the screen
+// (its buttons pushed past the edge, or the command box left with less than a line), so a short landscape phone still
+// shows the whole card. 100 % removes the variable.
+let approvalScale = 1;
+function fitApproval() {
+  const box = $('approval'), card = box.querySelector('.ap-card'), detail = $('apDetail');
+  let s = approvalScale;
+  const set = () => (s === 1 ? box.style.removeProperty('--approval-scale') : box.style.setProperty('--approval-scale', String(s)));
+  set();
+  if (box.hidden || !card) return;
+  const cramped = () => card.scrollHeight > card.clientHeight + 1
+    || (!detail.hidden && detail.clientHeight + 1 < parseFloat(getComputedStyle(detail).fontSize) * 3);
+  while (s > 1 && cramped()) { s = Math.max(1, Math.round(s * 10 - 1) / 10); set(); }
+}
+window.addEventListener('resize', fitApproval);
 
 // One button per answer the question offers. paintChoice (re)builds the
 // button's content, so the confirm arm can put "tap again" on it and take it off.
@@ -5301,6 +5318,9 @@ export function applyDisplay() {
   const fill = d.widgetFill ?? 100;
   document.body.style.setProperty('--global-tile-fill', String(Math.max(0, Math.min(100, fill)) / 100));
   document.body.classList.toggle('no-shadows', d.noShadows === true);
+  // Approval card text size (#1924): the card's text, padding and buttons scale together (fitApproval)
+  approvalScale = Number.isInteger(d.approvalTextSize) && d.approvalTextSize > 100 && d.approvalTextSize <= 200 ? d.approvalTextSize / 100 : 1;
+  fitApproval();
   applyPageSwipe();
   if (langChanged) { buildLayout(); renderApproval(); }
   ringSettle(); // the ring switched on or off, or reduced motion changed under it

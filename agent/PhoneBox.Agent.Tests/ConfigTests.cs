@@ -636,6 +636,24 @@ public class ConfigTests
         Assert.True(display.GetProperty("ringPages").GetBoolean());
     }
 
+    // #1924: the approval card text size is 100 to 200 %, anything else reads as 100, and it reaches the phone
+    [Fact]
+    public void ApprovalTextSizeDefaultsTo100AndStaysInRange()
+    {
+        Assert.Equal(100, Load("{}").Display.ApprovalTextSize);
+        foreach (var bad in new[] { "0", "99", "201", "1000", "-150", "150.5", "null", "\"big\"", "true", "[150]" })
+        {
+            var c = Load($$"""{ "display": { "approvalTextSize": {{bad}}, "idleReturnSec": 41 } }""");
+            Assert.Equal(100, c.Display.ApprovalTextSize);
+            Assert.Equal(41, c.Display.IdleReturnSec);
+        }
+        foreach (var good in new[] { 100, 130, 200 })
+            Assert.Equal(good, Load($$"""{ "display": { "approvalTextSize": {{good}} } }""").Display.ApprovalTextSize);
+        var on = Load("""{ "display": { "approvalTextSize": 150 } }""");
+        var display = JsonSerializer.SerializeToElement(on.ToPublic(), ConfigStore.WriteOpts).GetProperty("display");
+        Assert.Equal(150, display.GetProperty("approvalTextSize").GetInt32());
+    }
+
     [Fact]
     public void TemplatesExpandIntoWidgets()
     {
