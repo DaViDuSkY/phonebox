@@ -42,7 +42,7 @@ async function openOverview(page, { app = true, version, agent, language } = {})
 }
 
 test('the overview shows the version the app reports', async ({ page }) => {
-  await openOverview(page, { version: '0.12.0' });
+  await openOverview(page, { version: '0.12.0', agent: '0.12.0' });
   const label = page.locator('#ovVer');
   await expect(label).toBeVisible();
   await expect(label).toHaveText('PhoneBox 0.12.0');

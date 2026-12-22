@@ -4,7 +4,7 @@ PhoneBox has no accounts, no servers of its own, no telemetry, no analytics and 
 receives any data from you. This page lists every place the agent (on your computer) and the Android app (on your
 phone) connect to, so you can see exactly what leaves your machine and turn it off.
 
-Last updated: 2026-12-22 (PhoneBox 0.12.0).
+Last updated: 2026-12-23 (PhoneBox 0.13.0).
 
 ## What stays on your devices
 
