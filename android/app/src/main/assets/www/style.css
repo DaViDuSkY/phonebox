@@ -4174,6 +4174,21 @@ body[data-theme="white"] :is(.hm-chip.done b, .hm-column.hm-done .hm-column-name
 .wb-hist-row { padding: 6px 8px; margin: 3px 0; border-radius: 6px; background: var(--inset, rgba(127,127,127,.08)); }
 .wb-history-more { color: var(--accent, #d97757); text-align: center; }
 
+/* OpenCode chat field inside an OpenCode session's details panel (built only while the chat switch is on):
+   a message field and an accent Send button in one row, a transient note under them. */
+.oc-chat-row { display: flex; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.oc-field { flex: 1; min-width: 0; resize: none; box-sizing: border-box; padding: 8px 11px;
+  border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05); color: var(--text);
+  font: inherit; font-size: 14px; }
+.oc-field:focus { outline: none; border-color: var(--accent, #a78bfa); }
+.oc-send { flex: none; border: none; border-radius: 10px; background: var(--accent, #a78bfa); color: #111;
+  font: inherit; font-weight: 700; padding: 8px 14px; }
+.oc-send:disabled { opacity: .45; }
+.oc-send:active { transform: scale(.95); }
+.oc-note { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
+.oc-note[hidden] { display: none; }
+.oc-note.bad { color: var(--err); }
+
 /* Moving and resizing cards on the phone (card-edit.js). No inset: the panel runs from Chromium 80. */
 body.card-edit .grid > .w { overflow: visible; }
 .ce-cover {

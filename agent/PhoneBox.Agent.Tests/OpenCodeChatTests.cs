@@ -175,4 +175,18 @@ public sealed class OpenCodeChatTests : IDisposable
         await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
         Assert.Contains("\"error\":\"send-fail\"", BodyOf(ctx));
     }
+
+    /// <summary>A listed session whose service is not on loopback is refused before any call: the Basic header never
+    /// leaves the computer.</summary>
+    [Fact]
+    public async Task Non_loopback_service_is_refused()
+    {
+        var fake = new FakeOpenCode();
+        OpenCodeChat.TestSend = fake.Handle;
+        var svc = new OpenCodeApprovals.ServiceInfo("http://192.168.1.5:28894", "pw", "2.3.2");
+        var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), (_, _) => svc, default);
+        Assert.Contains("\"error\":\"send-fail\"", BodyOf(ctx));
+        Assert.Empty(fake.Calls);
+    }
 }

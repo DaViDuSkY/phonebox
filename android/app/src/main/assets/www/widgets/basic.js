@@ -1434,7 +1434,7 @@ W.quotas = {
 
 W.codexbar = W.quotas;
 
-// OpenCode chat inside the AI sessions widget: the native request bookkeeping mirrors ha-voice's bridge flow.
+// OpenCode chat inside an OpenCode session's details panel: the native request bookkeeping mirrors ha-voice's bridge flow.
 // The app answers window.onOpencodeChatResult({requestId, status, body}); the matching entry is resolved here.
 // The POST only hands the prompt over: the agent answers one JSON body, {ok:true} or {error:"code"} — no stream.
 const ocChatNativeRequests = new Map();
@@ -1448,12 +1448,10 @@ window.onOpencodeChatResult = (result) => {
 };
 // The agent's own error codes, in the panel's words (OpenCodeChat.cs emits one code per refusal).
 const OC_ERRORS = {
-  'chat-off': 'Chat from the phone is off. Turn it on in Settings › OpenCode › Chat from the phone.',
   'missing': 'Nothing to send.',
   'too-long': 'That message is too long (about 16 KB at most).',
   'bad-id': 'That session id is not valid.',
   'no-session': 'That OpenCode session is no longer listed.',
-  'no-service': 'No OpenCode service is running on this computer.',
   'not-found': 'That OpenCode session was not found.',
   'http': 'OpenCode answered with an error.',
   'send-fail': 'The prompt could not be sent.',
@@ -1504,32 +1502,7 @@ W.sessions = {
       for (const b of wbFilter.children) b.setAttribute('aria-pressed', String(b.dataset.edition === edition));
     };
     paintEditions();
-    // The OpenCode chat row at the bottom of the widget: the session list and its history above, the message field
-    // and reply below. The styles are injected here, scoped to the box's own class, like widgets that carry their
-    // own look; the box keeps its own column layout, the list keeps its flex share.
-    box.classList.add('oc-chat');
-    const style = h('style');
-    style.textContent = `
-      .oc-chat .oc-row { display: flex; gap: 6px; margin-top: 8px; }
-      .oc-chat .oc-row textarea { flex: 1; min-width: 0; resize: none; box-sizing: border-box; padding: 8px 11px;
-        border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05); color: var(--text);
-        font: inherit; font-size: 14px; }
-      .oc-chat .oc-row textarea:focus { outline: none; border-color: var(--accent, #a78bfa); }
-      .oc-chat .oc-send { flex: none; border: none; border-radius: 10px; background: var(--accent, #a78bfa); color: #111;
-        font: inherit; font-weight: 700; padding: 8px 14px; }
-      .oc-chat .oc-send:disabled { opacity: .45; }
-      .oc-chat .oc-send:active { transform: scale(.95); }
-      .oc-chat .oc-note { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
-      .oc-chat .oc-note.bad { color: var(--err); }`;
-    const field = h('textarea', 'oc-field');
-    field.rows = 1;
-    field.placeholder = tp('Message…');
-    field.setAttribute('aria-label', tp('Message…'));
-    const sendBtn = h('button', 'oc-send', tp('Send'));
-    sendBtn.type = 'button';
-    const chatRow = h('div', 'oc-row', field, sendBtn);
-    const chatNote = h('div', 'oc-note');
-    box.append(style, head, wbFilter, list, chatRow, chatNote);
+    box.append(head, wbFilter, list);
     box.style.setProperty('--c', '#d97757');
     // WorkBuddy history fold-out: the time the user was away. Lives on its own path, keeps its own store,
     // and is never handed to notifyTransitions — a history row is not a live session and must not trip a
@@ -1696,80 +1669,8 @@ W.sessions = {
       if (histOpen && !histLoaded) { histLoaded = true; histFetch(false); }
     });
     histWrap.hidden = true; // revealed in update() only while WorkBuddy sessions are on
-    // The chat's own state: one turn in flight, the native request that may still be pending, and the off switch.
-    let alive = true, sending = false, pendingNative = 0, pickedId = null;
-    const chatOn = () => cfg.opencode?.chat === true;
-    const chatOff = tp(OC_ERRORS['chat-off']);
-    const say = (text, bad = false) => { chatNote.textContent = text || ''; chatNote.hidden = !text; chatNote.classList.toggle('bad', bad); };
-    const send = async () => {
-      const text = field.value.trim();
-      if (sending || !text) return;
-      haptic();
-      sending = true;
-      sendBtn.disabled = true;
-      say('');
-      let delivered = false;
-      // the OpenCode sessions in the work frame; the one the user tapped wins while it is still listed,
-      // otherwise the newest. Its id drops the "opencode:" prefix the agent adds.
-      const open = (D.work?.sessions || []).filter((s) => s.tool === 'opencode');
-      if (!open.length) {
-        sending = false;
-        sendBtn.disabled = !chatOn();
-        say(tp('No OpenCode session'), true);
-        return;
-      }
-      const target = open.find((s) => s.id === pickedId) ?? open.reduce((a, b) => (b.since ?? 0) > (a.since ?? 0) ? b : a);
-      const sessionId = target.id.startsWith('opencode:') ? target.id.slice('opencode:'.length) : target.id;
-      const body = JSON.stringify({ sessionId, text });
-      try {
-        // one JSON answer: {ok:true} when the prompt was handed over, {error:"code"} on a refusal
-        let data;
-        if (bridge?.postOpencodeChat) {
-          // the app's native request: the whole answer arrives as one body through window.onOpencodeChatResult
-          const requestId = ++ocChatNativeRequestId;
-          pendingNative = requestId;
-          const native = await new Promise((resolve, reject) => {
-            ocChatNativeRequests.set(requestId, { resolve, reject });
-            let accepted = false;
-            try { accepted = bridge.postOpencodeChat(requestId, '/api/opencode/chat', body, OC_CHAT_TIMEOUT_MS) === true; } catch (_) { accepted = false; }
-            if (!accepted) { ocChatNativeRequests.delete(requestId); pendingNative = 0; reject(new Error('Native request could not be started')); }
-          });
-          pendingNative = 0;
-          if (native.status && native.status >= 400) throw new Error('HTTP ' + native.status);
-          data = JSON.parse(native.body || '');
-        } else {
-          // the browser panel: the same single JSON answer over fetch
-          const r = await fetch(`${API}/opencode/chat`, {
-            method: 'POST', cache: 'no-store',
-            headers: { ...PANEL_HEADERS, 'Content-Type': 'application/json', 'X-PhoneBox-Timeout': String(OC_CHAT_TIMEOUT_MS) },
-            body,
-          });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          data = await r.json();
-        }
-        if (data?.ok === true) {
-          delivered = true;
-          say(tp('Done'));
-          // the assistant's reply is not streamed here: it shows up in the conversation view at its next
-          // refresh, so ask for one now instead of waiting for the poll to notice
-          api('/work/conversation?id=' + encodeURIComponent(target.id), 'GET', 5000).catch(() => {});
-        } else {
-          say(tp(OC_ERRORS[data?.error] || 'Chat failed'), true);
-        }
-      } catch (_) {
-        if (alive) say(tp('Chat failed'), true);
-      } finally {
-        sending = false;
-        if (alive && chatOn()) sendBtn.disabled = false;
-        // the draft is cleared only on a delivered turn (ok:true); a refusal or a failure keeps it, so the
-        // only copy is never erased
-        if (delivered && field.value.trim() === text) field.value = '';
-      }
-    };
-    sendBtn.onclick = send;
-    field.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); }
-    });
+    // The native request that may still be in flight when the widget is destroyed: destroy() cancels it.
+    let pendingNative = 0;
     const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
     const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.status === 'completed' ? t('sess.completed') : s.status === 'failed' ? t('sess.failed') : s.status === 'stopped' ? t('sess.stopped') : s.status === 'unknown' ? tp('unknown') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
     // The tool each session comes from: one glyph in the list, a glyph and a name in the details panel.
@@ -2049,6 +1950,60 @@ W.sessions = {
       }
       if (s.tool === 'kiro' && s.credits != null) panel.append(h('p', 'session-note', tp('Credits are for this session; the plan\'s usage is on the AI quotas widget.')));
       if (s.tool === 'claude' || s.tool === 'kiro' || s.tool === 'opencode') stopConversation = conversationSection(panel, s);
+      // The OpenCode chat field lives in this panel, only while the switch is on, and always targets THIS
+      // session's id (no fallback). The native bridge only; the reply appears in the conversation above on
+      // its own poll, so nothing here needs to refresh it.
+      if (s.tool === 'opencode' && cfg.opencode?.chat === true) {
+        const sessionId = s.id.startsWith('opencode:') ? s.id.slice('opencode:'.length) : s.id;
+        const field = h('textarea', 'oc-field');
+        field.rows = 1;
+        field.placeholder = tp('Message…');
+        field.setAttribute('aria-label', tp('Message…'));
+        const sendBtn = h('button', 'oc-send', tp('Send'));
+        sendBtn.type = 'button';
+        const note = h('div', 'oc-note');
+        panel.append(h('div', 'oc-chat-row', field, sendBtn), note);
+        let sending = false;
+        const say = (text, bad = false) => { note.textContent = text || ''; note.hidden = !text; note.classList.toggle('bad', bad); };
+        const send = async () => {
+          const text = field.value.trim();
+          if (sending || !text) return;
+          haptic();
+          sending = true;
+          sendBtn.disabled = true;
+          say('');
+          let delivered = false;
+          const body = JSON.stringify({ sessionId, text });
+          try {
+            if (!bridge?.postOpencodeChat) throw new Error('Native bridge unavailable');
+            // one JSON answer: {ok:true} when the prompt was handed over, {error:"code"} on a refusal
+            const requestId = ++ocChatNativeRequestId;
+            pendingNative = requestId;
+            const native = await new Promise((resolve, reject) => {
+              ocChatNativeRequests.set(requestId, { resolve, reject });
+              let accepted = false;
+              try { accepted = bridge.postOpencodeChat(requestId, '/api/opencode/chat', body, OC_CHAT_TIMEOUT_MS) === true; } catch (_) { accepted = false; }
+              if (!accepted) { ocChatNativeRequests.delete(requestId); pendingNative = 0; reject(new Error('Native request could not be started')); }
+            });
+            pendingNative = 0;
+            if (native.status && native.status >= 400) throw new Error('HTTP ' + native.status);
+            const data = JSON.parse(native.body || '');
+            if (data?.ok === true) { delivered = true; say(tp('Done')); }
+            else say(tp(OC_ERRORS[data?.error] || 'Chat failed'), true);
+          } catch (_) {
+            say(tp('Chat failed'), true);
+          } finally {
+            sending = false;
+            sendBtn.disabled = false;
+            // the draft is cleared only on a delivered turn (ok:true); a refusal or a failure keeps it
+            if (delivered && field.value.trim() === text) field.value = '';
+          }
+        };
+        sendBtn.onclick = send;
+        field.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); }
+        });
+      }
       backdrop.append(panel);
       document.body.append(backdrop);
       close.focus();
@@ -2059,16 +2014,6 @@ W.sessions = {
     // form below is not in scope where the buttons are built, so a named function
     // carries it (a click on a chip would otherwise throw ReferenceError).
     const update = () => {
-      // the chat row follows its own switch every frame: off disables it and names the switch, on re-enables it
-      if (!chatOn()) {
-        field.disabled = true;
-        sendBtn.disabled = true;
-        say(chatOff);
-      } else {
-        field.disabled = false;
-        if (!sending) sendBtn.disabled = false;
-        if (chatNote.textContent === chatOff) say('');
-      }
         const sessions = D.work?.sessions;
         // The history fold-out is offered only while the WorkBuddy sessions switch is on. Turning the switch
         // off closes it and drops what it had read, so a later turn-on fetches fresh instead of showing a
@@ -2215,7 +2160,7 @@ W.sessions = {
           if (editionOf(s) === 'global') row.append(h('span', 'edition-badge', tp('Global Edition')));
           else if (editionOf(s) === 'cn') row.append(h('span', 'edition-badge edition-cn', tp('China Edition')));
           row.type = 'button';
-          row.addEventListener('click', () => { pickedId = s.id; openDetails(s); });
+          row.addEventListener('click', () => openDetails(s));
           return row;
         }) : [h('div', 'empty', t('w.noAiSessions'))];
         list.replaceChildren(...rows);
@@ -2229,7 +2174,6 @@ W.sessions = {
         }
     };
     const destroy = () => {
-      alive = false;
       // a native request still in flight is cancelled with the widget; its promise is released so the turn ends
       if (pendingNative) {
         const id = pendingNative;

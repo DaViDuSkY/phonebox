@@ -89,6 +89,8 @@ internal static class OpenCodeChat
         // the session must be one the monitor lists, resolved like the conversation reader (prefix included)
         var service = source("opencode:" + sid, oc.WatchWsl);
         if (service is null) { await WriteJson(ctx, new { error = "no-session" }, ct); return; }
+        // the prompt rides to this machine's own service only: a non-loopback address is refused before anything is sent
+        if (!OpenCodeApprovals.IsLoopbackService(service.Url)) { await WriteJson(ctx, new { error = "send-fail" }, ct); return; }
         await SendPrompt(ctx, service, sid, text, ct);
     }
 
