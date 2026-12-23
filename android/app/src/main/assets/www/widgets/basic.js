@@ -1705,7 +1705,7 @@ W.sessions = {
     });
     histWrap.hidden = true; // revealed in update() only while WorkBuddy sessions are on
     // The chat's own state: one turn in flight, the native request that may still be pending, and the off switch.
-    let alive = true, sending = false, pendingNative = 0;
+    let alive = true, sending = false, pendingNative = 0, pickedId = null, doneSeen = false;
     const chatOn = () => cfg.opencode?.chat === true;
     const chatOff = tp(OC_ERRORS['chat-off']);
     const say = (text, bad = false) => { chatNote.textContent = text || ''; chatNote.hidden = !text; chatNote.classList.toggle('bad', bad); };
@@ -1719,7 +1719,7 @@ W.sessions = {
         chatOut.scrollTop = chatOut.scrollHeight; // the reply stays in view as it grows
         return false;
       }
-      if (ev.type === 'done') { say(tp('Done')); return false; }
+      if (ev.type === 'done') { doneSeen = true; say(tp('Done')); return false; }
       if (ev.type === 'error') { say(tp(OC_ERRORS[ev.code] || 'Chat failed'), true); return true; }
       return false;
     };
@@ -1731,8 +1731,10 @@ W.sessions = {
       sendBtn.disabled = true;
       say('');
       let errored = false;
+      doneSeen = false;
       const feed = (line) => { if (handleLine(line)) errored = true; };
-      // the newest OpenCode session in the work frame; its id drops the "opencode:" prefix the agent adds
+      // the OpenCode sessions in the work frame; the one the user tapped wins while it is still listed,
+      // otherwise the newest. Its id drops the "opencode:" prefix the agent adds.
       const open = (D.work?.sessions || []).filter((s) => s.tool === 'opencode');
       if (!open.length) {
         sending = false;
@@ -1740,8 +1742,8 @@ W.sessions = {
         say(tp('No OpenCode session'), true);
         return;
       }
-      const newest = open.reduce((a, b) => (b.since ?? 0) > (a.since ?? 0) ? b : a);
-      const sessionId = newest.id.startsWith('opencode:') ? newest.id.slice('opencode:'.length) : newest.id;
+      const target = open.find((s) => s.id === pickedId) ?? open.reduce((a, b) => (b.since ?? 0) > (a.since ?? 0) ? b : a);
+      const sessionId = target.id.startsWith('opencode:') ? target.id.slice('opencode:'.length) : target.id;
       const body = JSON.stringify({ sessionId, text });
       chatOut.hidden = false;
       chatOut.textContent = '';
@@ -1784,8 +1786,9 @@ W.sessions = {
       } finally {
         sending = false;
         if (alive && chatOn()) sendBtn.disabled = false;
-        // a refused or failed send keeps the draft so it is not lost; a delivered one clears it
-        if (!errored && field.value.trim() === text) field.value = '';
+        // the draft is cleared only on a delivered turn (a done event, no error); a refusal, a failure, or a
+        // stream that ends without its terminal event keeps it, so the only copy is never erased
+        if (doneSeen && !errored && field.value.trim() === text) field.value = '';
       }
     };
     sendBtn.onclick = send;
@@ -2237,7 +2240,7 @@ W.sessions = {
           if (editionOf(s) === 'global') row.append(h('span', 'edition-badge', tp('Global Edition')));
           else if (editionOf(s) === 'cn') row.append(h('span', 'edition-badge edition-cn', tp('China Edition')));
           row.type = 'button';
-          row.addEventListener('click', () => openDetails(s));
+          row.addEventListener('click', () => { pickedId = s.id; openDetails(s); });
           return row;
         }) : [h('div', 'empty', t('w.noAiSessions'))];
         list.replaceChildren(...rows);
