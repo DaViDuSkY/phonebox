@@ -162,6 +162,24 @@ class MainActivity : Activity(), SensorEventListener {
             chatRequests.clear()
         }
     }
+    /** Chat answers that arrived while the app was in the background: handed over on the next resume. */
+    private val pendingChatResults = mutableListOf<String>()
+    /**
+     * Hands a chat answer to the panel now; when the app is in the background the answer is held for the next
+     * resume, so a send that raced the background comes back with its real answer instead of leaving the
+     * panel's Send off until the session is opened again.
+     */
+    private fun handOverChatResult(requestId: Int, status: Int, body: String) {
+        val script = OpenCodeChatRequest.resultScript(requestId, status, body)
+        if (resumed && hasWeb && !destroyed) {
+            runOnUiThread {
+                if (!destroyed && resumed && hasWeb) web.evaluateJavascript(script, null)
+                else synchronized(chatRequestGate) { pendingChatResults.add(script) }
+            }
+        } else {
+            synchronized(chatRequestGate) { pendingChatResults.add(script) }
+        }
+    }
     @Volatile private var resumed = false
     /** Safe graphics (see [SafeGraphics]): decided at the start of onCreate, changed by the owner through the bridge. */
     @Volatile private var graphicsState = SafeGraphics.State()
@@ -1217,6 +1235,14 @@ class MainActivity : Activity(), SensorEventListener {
         standbyDismissKeyguard()
         web.onResume()
         web.evaluateJavascript("window.onAppPause && window.onAppPause(false)", null) // the panel catches up at once
+        // chat answers held while the app was in the background: handed over now, so the panel's Send comes
+        // back with its answer instead of staying off until the session's details are opened again
+        val held = synchronized(chatRequestGate) {
+            val scripts = pendingChatResults.toList()
+            pendingChatResults.clear()
+            scripts
+        }
+        for (script in held) if (!destroyed && resumed && hasWeb) web.evaluateJavascript(script, null)
         notifySystemTheme(web) // the phone's light/dark setting may have changed meanwhile
         link.searchesAutomatically = true // the automatic Wi-Fi search runs from here only, while the panel is on screen
         stream.start()
@@ -1261,7 +1287,8 @@ class MainActivity : Activity(), SensorEventListener {
         }
         dismissFullscreenView()
         cancelHaVoiceRequests()
-        cancelChatRequests()
+        // chat answers are not cancelled here: one in flight finishes and is held for the resume (see
+        // handOverChatResult), so a send that raced the background comes back instead of hanging forever
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
         AppBadges.onChange = null
@@ -2244,24 +2271,12 @@ class MainActivity : Activity(), SensorEventListener {
                             val deliver = synchronized(chatRequestGate) {
                                 chatRequests.remove(requestId) != null
                             }
-                            if (deliver && !destroyed && resumed) {
-                                val script = OpenCodeChatRequest.resultScript(requestId, reply.code, text)
-                                runOnUiThread {
-                                    if (!destroyed && resumed && hasWeb)
-                                        web.evaluateJavascript(script, null)
-                                }
-                            }
+                            if (deliver && !destroyed) handOverChatResult(requestId, reply.code, text)
                         } catch (_: Exception) {
                             val deliver = synchronized(chatRequestGate) {
                                 chatRequests.remove(requestId) != null
                             }
-                            if (deliver && !destroyed && resumed) {
-                                val script = OpenCodeChatRequest.resultScript(requestId, 0, "")
-                                runOnUiThread {
-                                    if (!destroyed && resumed && hasWeb)
-                                        web.evaluateJavascript(script, null)
-                                }
-                            }
+                            if (deliver && !destroyed) handOverChatResult(requestId, 0, "")
                         }
                     }
                     chatRequests[requestId] = future
