@@ -89,7 +89,7 @@
   // background service on 127.0.0.1. Off by default: set "phoneApprovals": true (or Settings › General) to let
   // the phone answer. "shareSessionTitles" puts the session titles on the phone too.
   // "shareConversation" lets the phone read recent messages from that same local service (off by default).
-  "opencode": { "phoneApprovals": false, "sessions": false, "timeoutSec": 90, "alwaysCountdownSec": 10, "watchWsl": false, "shareSessionTitles": false, "shareConversation": false },
+  "opencode": { "phoneApprovals": false, "sessions": false, "timeoutSec": 90, "alwaysCountdownSec": 10, "watchWsl": false, "shareSessionTitles": false, "shareConversation": false, "chat": false },
   "stocks": [],
   // WorkBuddy task progress and change summaries (off by default). "showProgress" is the outer switch: while it is off
   // the tasks and changes-index folders are not read at all. "shareSessionTitles" is the inner one, and only its text:

@@ -1717,8 +1717,11 @@ W.sessions = {
       if (ev.type === 'delta') {
         chatOut.textContent += ev.text || '';
         chatOut.scrollTop = chatOut.scrollHeight; // the reply stays in view as it grows
-      } else if (ev.type === 'done') say(tp('Done'));
-      else if (ev.type === 'error') say(tp(OC_ERRORS[ev.code] || 'Chat failed'), true);
+        return false;
+      }
+      if (ev.type === 'done') { say(tp('Done')); return false; }
+      if (ev.type === 'error') { say(tp(OC_ERRORS[ev.code] || 'Chat failed'), true); return true; }
+      return false;
     };
     const send = async () => {
       const text = field.value.trim();
@@ -1727,6 +1730,8 @@ W.sessions = {
       sending = true;
       sendBtn.disabled = true;
       say('');
+      let errored = false;
+      const feed = (line) => { if (handleLine(line)) errored = true; };
       // the newest OpenCode session in the work frame; its id drops the "opencode:" prefix the agent adds
       const open = (D.work?.sessions || []).filter((s) => s.tool === 'opencode');
       if (!open.length) {
@@ -1752,7 +1757,9 @@ W.sessions = {
             if (!accepted) { ocChatNativeRequests.delete(requestId); pendingNative = 0; reject(new Error('Native request could not be started')); }
           });
           pendingNative = 0;
-          for (const line of String(native.body || '').split('\n')) handleLine(line);
+          // a non-2xx is a definite refusal: keep the draft and name it before reading the body as events
+          if (native.status && native.status >= 400) { errored = true; say(tp('Chat failed'), true); }
+          else for (const line of String(native.body || '').split('\n')) feed(line);
         } else {
           // the browser panel: the agent's stream is read line by line as it grows
           const r = await fetch(`${API}/opencode/chat`, {
@@ -1768,16 +1775,17 @@ W.sessions = {
             if (chunk.done) break;
             buf += decoder.decode(chunk.value, { stream: true });
             let nl;
-            while ((nl = buf.indexOf('\n')) >= 0) { handleLine(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+            while ((nl = buf.indexOf('\n')) >= 0) { feed(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
           }
-          handleLine(buf + decoder.decode()); // the last line without its newline
+          feed(buf + decoder.decode()); // the last line without its newline
         }
       } catch (_) {
-        if (alive) say(tp('Chat failed'), true);
+        if (alive) { errored = true; say(tp('Chat failed'), true); }
       } finally {
         sending = false;
         if (alive && chatOn()) sendBtn.disabled = false;
-        if (field.value.trim() === text) field.value = '';
+        // a refused or failed send keeps the draft so it is not lost; a delivered one clears it
+        if (!errored && field.value.trim() === text) field.value = '';
       }
     };
     sendBtn.onclick = send;

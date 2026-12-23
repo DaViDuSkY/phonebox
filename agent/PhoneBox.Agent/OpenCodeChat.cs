@@ -273,6 +273,8 @@ internal static class OpenCodeChat
                         turn.Add((id, created, TextOf(m), Str(m, "finish")));
                     }
                     turn.Sort((a, b) => a.Created.CompareTo(b.Created));
+                    // the owner may have turned the switch off while the poll was in flight: stop before delivering
+                    if (chatOn is not null && !chatOn()) { await EmitError(ctx, "chat-off", ct); return; }
                     foreach (var (id, _, textOfMessage, finish) in turn)
                     {
                         var seen = emitted.GetValueOrDefault(id);
