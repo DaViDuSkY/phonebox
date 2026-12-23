@@ -186,7 +186,7 @@ public sealed class OpenCodeChatTests : IDisposable
                 new
                 {
                     id = "msg_1", type = "assistant", finish = "stop",
-                    time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                    time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 5000 },
                     content = new[] { new { type = "text", text = "Hello!" } },
                 },
             },

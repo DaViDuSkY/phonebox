@@ -200,7 +200,7 @@ internal static class OpenCodeChat
         if (!IsSessionId(sid)) { await EmitError(ctx, "bad-id", ct); return; }
         var listed = await SessionsAsync(ct);
         if (!listed.Any(s => s.Id == sid)) { await EmitError(ctx, "no-session", ct); return; }
-        await StreamAsync(ctx, sid, text, ct);
+        await StreamAsync(ctx, sid, text, ct, () => cfg.Get().OpenCode.Chat == true);
     }
 
     private static Task WriteJson(HttpContext ctx, object payload, CancellationToken ct)
@@ -214,7 +214,7 @@ internal static class OpenCodeChat
     /// One turn: queue the prompt, then stream the reply as NDJSON lines (delta/done/error) until the turn ends,
     /// fails, or the generous deadline passes. The panel going away ends the stream silently.
     /// </summary>
-    internal static async Task StreamAsync(HttpContext ctx, string sessionId, string text, CancellationToken ct)
+    internal static async Task StreamAsync(HttpContext ctx, string sessionId, string text, CancellationToken ct, Func<bool>? chatOn = null)
     {
         ctx.Response.ContentType = "application/x-ndjson";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -249,6 +249,8 @@ internal static class OpenCodeChat
 
         while (!deadline.IsCancellationRequested)
         {
+            // the owner can turn the switch off mid-stream: delivery stops the moment it is off
+            if (chatOn is not null && !chatOn()) { await EmitError(ctx, "chat-off", ct); return; }
             try
             {
                 using var request = Authed(HttpMethod.Get, $"{service.Url}/api/session/{sid}/message?limit=20", service);
@@ -267,7 +269,7 @@ internal static class OpenCodeChat
                         var id = Str(m, "id");
                         if (id is null) continue;
                         var created = Obj(m, "time") is { } t ? Long(t, "created") ?? 0 : 0;
-                        if (created < sentMs - 1000) continue; // an older turn, not this reply
+                        if (created < sentMs) continue; // an earlier turn's message, not this reply
                         turn.Add((id, created, TextOf(m), Str(m, "finish")));
                     }
                     turn.Sort((a, b) => a.Created.CompareTo(b.Created));
