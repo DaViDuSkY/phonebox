@@ -1953,7 +1953,7 @@ W.sessions = {
       // The OpenCode chat field lives in this panel, only while the switch is on, and always targets THIS
       // session's id (no fallback). The native bridge only; the reply appears in the conversation above on
       // its own poll, so nothing here needs to refresh it.
-      if (s.tool === 'opencode' && cfg.opencode?.chat === true) {
+      if (s.tool === 'opencode' && cfg.opencode?.chat === true && bridge?.postOpencodeChat) {
         const sessionId = s.id.startsWith('opencode:') ? s.id.slice('opencode:'.length) : s.id;
         const field = h('textarea', 'oc-field');
         field.rows = 1;

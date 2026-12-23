@@ -30,18 +30,10 @@ public sealed class OpenCodeChatTests : IDisposable
     }
 
     private readonly string _dir = Directory.CreateTempSubdirectory("pb-opencode-chat-").FullName;
-    private readonly string? _oldXdg = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-
-    public OpenCodeChatTests()
-    {
-        Environment.SetEnvironmentVariable("XDG_STATE_HOME", _dir);
-        Directory.CreateDirectory(Path.Combine(_dir, "opencode"));
-    }
 
     public void Dispose()
     {
         OpenCodeChat.TestSend = null;
-        Environment.SetEnvironmentVariable("XDG_STATE_HOME", _oldXdg);
         Directory.Delete(_dir, recursive: true);
     }
 

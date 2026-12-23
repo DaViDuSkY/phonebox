@@ -593,7 +593,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "w.discord.clear": "Temizle",
       "w.discord.dmCount": "DM {n}",
       "s.opencode.shareConversation": "OpenCode sohbetini telefonda göster (varsayılan olarak kapalı; girdileriniz ve asistanın yanıtları yalnızca telefonunuza gönderilir)",
-      "s.opencode.chat": "Telefonun bir OpenCode oturumuna girdi göndermesine izin ver (varsayılan olarak kapalı; girdi bir JSON gövdesiyle gider, yaklaşık 16 KB)",
+      "s.opencode.chat": "Telefonun bir OpenCode oturumuna girdi göndermesine izin ver (varsayılan olarak kapalı; girdi bir JSON gövdesiyle gider, yaklaşık 16 KB)"
     },
     "catalog": {
       "Equalizer": "Ekolayzır",
