@@ -1436,6 +1436,7 @@ W.codexbar = W.quotas;
 
 // OpenCode chat inside the AI sessions widget: the native request bookkeeping mirrors ha-voice's bridge flow.
 // The app answers window.onOpencodeChatResult({requestId, status, body}); the matching entry is resolved here.
+// The POST only hands the prompt over: the agent answers one JSON body, {ok:true} or {error:"code"} — no stream.
 const ocChatNativeRequests = new Map();
 let ocChatNativeRequestId = 0;
 window.onOpencodeChatResult = (result) => {
@@ -1445,7 +1446,7 @@ window.onOpencodeChatResult = (result) => {
   ocChatNativeRequests.delete(requestId);
   entry.resolve({ status: Number(result?.status) || 0, body: String(result?.body || '') });
 };
-// The agent's own error codes, in the panel's words (OpenCodeChat.cs emits one code per failure).
+// The agent's own error codes, in the panel's words (OpenCodeChat.cs emits one code per refusal).
 const OC_ERRORS = {
   'chat-off': 'Chat from the phone is off. Turn it on in Settings › OpenCode › Chat from the phone.',
   'missing': 'Nothing to send.',
@@ -1456,13 +1457,9 @@ const OC_ERRORS = {
   'not-found': 'That OpenCode session was not found.',
   'http': 'OpenCode answered with an error.',
   'send-fail': 'The prompt could not be sent.',
-  'service-down': 'The OpenCode service stopped answering.',
-  'session-failed': 'The OpenCode session failed.',
-  'assistant-error': 'The assistant answered with an error.',
-  'deadline': 'The reply did not finish in time.',
 };
-// The agent's stream deadline (15 min), matched by X-PhoneBox-Timeout; the bridge allows up to 900 s.
-const OC_CHAT_TIMEOUT_MS = 120_000;
+// The prompt POST is short — the agent answers as soon as it has the text; matched by X-PhoneBox-Timeout.
+const OC_CHAT_TIMEOUT_MS = 20_000;
 
 W.sessions = {
   needs: ['work', 'tick'],
@@ -1522,13 +1519,8 @@ W.sessions = {
         font: inherit; font-weight: 700; padding: 8px 14px; }
       .oc-chat .oc-send:disabled { opacity: .45; }
       .oc-chat .oc-send:active { transform: scale(.95); }
-      .oc-chat .oc-out { white-space: pre-wrap; word-break: break-word; overflow-y: auto; max-height: 30vh;
-        font-size: 13.5px; line-height: 1.4; padding: 6px 2px; }
       .oc-chat .oc-note { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
       .oc-chat .oc-note.bad { color: var(--err); }`;
-    const chatOut = h('div', 'oc-out');
-    chatOut.hidden = true;
-    chatOut.setAttribute('aria-live', 'polite');
     const field = h('textarea', 'oc-field');
     field.rows = 1;
     field.placeholder = tp('Message…');
@@ -1537,7 +1529,7 @@ W.sessions = {
     sendBtn.type = 'button';
     const chatRow = h('div', 'oc-row', field, sendBtn);
     const chatNote = h('div', 'oc-note');
-    box.append(style, head, wbFilter, list, chatOut, chatRow, chatNote);
+    box.append(style, head, wbFilter, list, chatRow, chatNote);
     box.style.setProperty('--c', '#d97757');
     // WorkBuddy history fold-out: the time the user was away. Lives on its own path, keeps its own store,
     // and is never handed to notifyTransitions — a history row is not a live session and must not trip a
@@ -1705,24 +1697,10 @@ W.sessions = {
     });
     histWrap.hidden = true; // revealed in update() only while WorkBuddy sessions are on
     // The chat's own state: one turn in flight, the native request that may still be pending, and the off switch.
-    let alive = true, sending = false, pendingNative = 0, pickedId = null, doneSeen = false;
+    let alive = true, sending = false, pendingNative = 0, pickedId = null;
     const chatOn = () => cfg.opencode?.chat === true;
     const chatOff = tp(OC_ERRORS['chat-off']);
     const say = (text, bad = false) => { chatNote.textContent = text || ''; chatNote.hidden = !text; chatNote.classList.toggle('bad', bad); };
-    // One NDJSON line of the reply: deltas grow the output in view, the end notes the result, an error names its code.
-    const handleLine = (line) => {
-      if (!line.trim()) return;
-      let ev;
-      try { ev = JSON.parse(line); } catch (_) { return; }
-      if (ev.type === 'delta') {
-        chatOut.textContent += ev.text || '';
-        chatOut.scrollTop = chatOut.scrollHeight; // the reply stays in view as it grows
-        return false;
-      }
-      if (ev.type === 'done') { doneSeen = true; say(tp('Done')); return false; }
-      if (ev.type === 'error') { say(tp(OC_ERRORS[ev.code] || 'Chat failed'), true); return true; }
-      return false;
-    };
     const send = async () => {
       const text = field.value.trim();
       if (sending || !text) return;
@@ -1730,9 +1708,7 @@ W.sessions = {
       sending = true;
       sendBtn.disabled = true;
       say('');
-      let errored = false;
-      doneSeen = false;
-      const feed = (line) => { if (handleLine(line)) errored = true; };
+      let delivered = false;
       // the OpenCode sessions in the work frame; the one the user tapped wins while it is still listed,
       // otherwise the newest. Its id drops the "opencode:" prefix the agent adds.
       const open = (D.work?.sessions || []).filter((s) => s.tool === 'opencode');
@@ -1745,11 +1721,11 @@ W.sessions = {
       const target = open.find((s) => s.id === pickedId) ?? open.reduce((a, b) => (b.since ?? 0) > (a.since ?? 0) ? b : a);
       const sessionId = target.id.startsWith('opencode:') ? target.id.slice('opencode:'.length) : target.id;
       const body = JSON.stringify({ sessionId, text });
-      chatOut.hidden = false;
-      chatOut.textContent = '';
       try {
+        // one JSON answer: {ok:true} when the prompt was handed over, {error:"code"} on a refusal
+        let data;
         if (bridge?.postOpencodeChat) {
-          // the app's native request: the whole reply arrives as one body through window.onOpencodeChatResult
+          // the app's native request: the whole answer arrives as one body through window.onOpencodeChatResult
           const requestId = ++ocChatNativeRequestId;
           pendingNative = requestId;
           const native = await new Promise((resolve, reject) => {
@@ -1759,36 +1735,35 @@ W.sessions = {
             if (!accepted) { ocChatNativeRequests.delete(requestId); pendingNative = 0; reject(new Error('Native request could not be started')); }
           });
           pendingNative = 0;
-          // a non-2xx is a definite refusal: keep the draft and name it before reading the body as events
-          if (native.status && native.status >= 400) { errored = true; say(tp('Chat failed'), true); }
-          else for (const line of String(native.body || '').split('\n')) feed(line);
+          if (native.status && native.status >= 400) throw new Error('HTTP ' + native.status);
+          data = JSON.parse(native.body || '');
         } else {
-          // the browser panel: the agent's stream is read line by line as it grows
+          // the browser panel: the same single JSON answer over fetch
           const r = await fetch(`${API}/opencode/chat`, {
             method: 'POST', cache: 'no-store',
             headers: { ...PANEL_HEADERS, 'Content-Type': 'application/json', 'X-PhoneBox-Timeout': String(OC_CHAT_TIMEOUT_MS) },
             body,
           });
-          if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-          const reader = r.body.getReader(), decoder = new TextDecoder();
-          let buf = '';
-          for (;;) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            buf += decoder.decode(chunk.value, { stream: true });
-            let nl;
-            while ((nl = buf.indexOf('\n')) >= 0) { feed(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
-          }
-          feed(buf + decoder.decode()); // the last line without its newline
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          data = await r.json();
+        }
+        if (data?.ok === true) {
+          delivered = true;
+          say(tp('Done'));
+          // the assistant's reply is not streamed here: it shows up in the conversation view at its next
+          // refresh, so ask for one now instead of waiting for the poll to notice
+          api('/work/conversation?id=' + encodeURIComponent(target.id), 'GET', 5000).catch(() => {});
+        } else {
+          say(tp(OC_ERRORS[data?.error] || 'Chat failed'), true);
         }
       } catch (_) {
-        if (alive) { errored = true; say(tp('Chat failed'), true); }
+        if (alive) say(tp('Chat failed'), true);
       } finally {
         sending = false;
         if (alive && chatOn()) sendBtn.disabled = false;
-        // the draft is cleared only on a delivered turn (a done event, no error); a refusal, a failure, or a
-        // stream that ends without its terminal event keeps it, so the only copy is never erased
-        if (doneSeen && !errored && field.value.trim() === text) field.value = '';
+        // the draft is cleared only on a delivered turn (ok:true); a refusal or a failure keeps it, so the
+        // only copy is never erased
+        if (delivered && field.value.trim() === text) field.value = '';
       }
     };
     sendBtn.onclick = send;

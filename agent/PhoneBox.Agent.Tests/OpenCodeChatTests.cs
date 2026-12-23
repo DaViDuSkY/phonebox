@@ -6,29 +6,26 @@ using PhoneBox.Agent;
 using Xunit;
 
 /// <summary>
-/// OpenCode chat routes: every switch gates a call to OpenCode (an off answer names the switch, nothing is asked),
-/// the id and the prompt length are refused before any call, and a listed id streams the reply through a fake
-/// service. The routes are driven directly (OpenCodeChat's route methods) with a fake transport handler.
+/// OpenCode chat send: every switch gates the POST (an off answer names the switch, nothing is asked), the id and
+/// the prompt length are refused before any call, an unlisted id is refused by the monitor's source, and a listed id
+/// queues the prompt and answers {ok:true}. The route is driven directly with a fake source and a fake transport.
 /// </summary>
 public sealed class OpenCodeChatTests : IDisposable
 {
-    /// <summary>The fake OpenCode service: its session list, its message reads and its prompt answer.</summary>
+    /// <summary>The fake OpenCode service: its prompt answer, optionally a thrown failure, and the prompt body it saw.</summary>
     private sealed class FakeOpenCode
     {
         public readonly List<string> Calls = [];
-        public string SessionsJson = """{"data":[{"id":"ses_1","title":"Chat","time":{"updated":1000}}]}""";
-        /// <summary>What /message answers, built per request (null → an empty list).</summary>
-        public Func<string>? Messages;
         public HttpResponseMessage Prompt = new(HttpStatusCode.OK);
+        public Exception? Throw;
+        public string? PromptBody;
 
         public Task<HttpResponseMessage> Handle(HttpRequestMessage req, CancellationToken ct)
         {
-            var url = req.RequestUri!.AbsoluteUri;
-            lock (Calls) Calls.Add(req.Method.Method + " " + url);
-            if (req.Method == HttpMethod.Post) return Task.FromResult(Prompt);
-            var data = url.Contains("/message") ? (Messages?.Invoke() ?? """{"data":[]}""") : SessionsJson;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(data, Encoding.UTF8, "application/json") });
+            lock (Calls) Calls.Add(req.Method.Method + " " + req.RequestUri!.AbsoluteUri);
+            if (Throw is not null) throw Throw;
+            PromptBody = req.Content is null ? null : new StreamReader(req.Content.ReadAsStream(), Encoding.UTF8).ReadToEnd();
+            return Task.FromResult(Prompt);
         }
     }
 
@@ -37,11 +34,8 @@ public sealed class OpenCodeChatTests : IDisposable
 
     public OpenCodeChatTests()
     {
-        // the service.json is looked up under XDG_STATE_HOME first: point it at a fake one for the tests
         Environment.SetEnvironmentVariable("XDG_STATE_HOME", _dir);
         Directory.CreateDirectory(Path.Combine(_dir, "opencode"));
-        File.WriteAllText(Path.Combine(_dir, "opencode", "service.json"),
-            """{"url":"http://127.0.0.1:28894","password":"pw","version":"2.3.2"}""");
     }
 
     public void Dispose()
@@ -51,13 +45,10 @@ public sealed class OpenCodeChatTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private ConfigStore Config(bool sessions = false, bool titles = false, bool conversation = false, bool chat = false)
+    private ConfigStore Config(bool sessions = false, bool chat = false)
     {
         var path = Path.Combine(_dir, "cfg-" + Guid.NewGuid().ToString("N") + ".json");
-        File.WriteAllText(path, JsonSerializer.Serialize(new
-        {
-            opencode = new { sessions, shareSessionTitles = titles, shareConversation = conversation, chat },
-        }));
+        File.WriteAllText(path, JsonSerializer.Serialize(new { opencode = new { sessions, chat } }));
         return new ConfigStore(path);
     }
 
@@ -81,6 +72,13 @@ public sealed class OpenCodeChatTests : IDisposable
         return reader.ReadToEnd();
     }
 
+    /// <summary>The monitor's source: a session is listed only when its prefixed id is in the set.</summary>
+    private static Func<string, bool, OpenCodeApprovals.ServiceInfo?> Source(params string[] listed)
+    {
+        var svc = new OpenCodeApprovals.ServiceInfo("http://127.0.0.1:28894", "pw", "2.3.2");
+        return (id, _) => listed.Contains(id) ? svc : null;
+    }
+
     /// <summary>With the Chat switch off the route answers chat-off and asks OpenCode nothing.</summary>
     [Fact]
     public async Task Chat_off_names_the_switch_and_asks_nothing()
@@ -88,53 +86,21 @@ public sealed class OpenCodeChatTests : IDisposable
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
         var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
-        await OpenCodeChat.ChatRoute(ctx, Config(chat: false), default);
-        Assert.Contains("\"code\":\"chat-off\"", BodyOf(ctx));
+        await OpenCodeChat.ChatRoute(ctx, Config(chat: false), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"chat-off\"", BodyOf(ctx));
         Assert.Empty(fake.Calls);
     }
 
-    /// <summary>With OpenCode.Sessions off the list answers off and asks OpenCode nothing.</summary>
+    /// <summary>With OpenCode.Sessions off (chat on) the route answers no-session and asks nothing: the monitor lists nothing.</summary>
     [Fact]
     public async Task Sessions_off_names_the_switch_and_asks_nothing()
     {
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
-        var ctx = Context();
-        await OpenCodeChat.SessionsRoute(ctx, Config(sessions: false), default);
-        var body = BodyOf(ctx);
-        Assert.Contains("\"off\":true", body);
-        Assert.Contains("\"sessions\":[]", body);
+        var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: false, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"no-session\"", BodyOf(ctx));
         Assert.Empty(fake.Calls);
-    }
-
-    /// <summary>With ShareConversation off the history answers off and asks OpenCode nothing.</summary>
-    [Fact]
-    public async Task Messages_off_names_the_switch_and_asks_nothing()
-    {
-        var fake = new FakeOpenCode();
-        OpenCodeChat.TestSend = fake.Handle;
-        var ctx = Context();
-        await OpenCodeChat.MessagesRoute(ctx, "ses_1", Config(conversation: false), default);
-        var body = BodyOf(ctx);
-        Assert.Contains("\"off\":true", body);
-        Assert.Contains("\"messages\":[]", body);
-        Assert.Empty(fake.Calls);
-    }
-
-    /// <summary>Titles blank out unless ShareSessionTitles is on; the list is still read when Sessions is on.</summary>
-    [Fact]
-    public async Task Titles_need_their_own_switch()
-    {
-        var fake = new FakeOpenCode();
-        OpenCodeChat.TestSend = fake.Handle;
-        var ctx = Context();
-        await OpenCodeChat.SessionsRoute(ctx, Config(sessions: true, titles: false), default);
-        Assert.Contains("\"title\":\"\"", BodyOf(ctx));
-        Assert.Single(fake.Calls);
-
-        ctx = Context();
-        await OpenCodeChat.SessionsRoute(ctx, Config(sessions: true, titles: true), default);
-        Assert.Contains("\"title\":\"Chat\"", BodyOf(ctx));
     }
 
     /// <summary>A malformed id is refused before any call to OpenCode.</summary>
@@ -144,8 +110,8 @@ public sealed class OpenCodeChatTests : IDisposable
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
         var ctx = Context("""{"sessionId":"not-an-id","text":"hi"}""");
-        await OpenCodeChat.ChatRoute(ctx, Config(chat: true), default);
-        Assert.Contains("\"code\":\"bad-id\"", BodyOf(ctx));
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"bad-id\"", BodyOf(ctx));
         Assert.Empty(fake.Calls);
     }
 
@@ -156,47 +122,57 @@ public sealed class OpenCodeChatTests : IDisposable
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
         var ctx = Context(JsonSerializer.Serialize(new { sessionId = "ses_1", text = new string('x', OpenCodeChat.MaxPromptChars + 1) }));
-        await OpenCodeChat.ChatRoute(ctx, Config(chat: true), default);
-        Assert.Contains("\"code\":\"too-long\"", BodyOf(ctx));
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"too-long\"", BodyOf(ctx));
         Assert.Empty(fake.Calls);
     }
 
-    /// <summary>An id the agent does not list is refused (the list is read, nothing else is asked).</summary>
+    /// <summary>An id the monitor does not list is refused by the source, nothing is asked of OpenCode.</summary>
     [Fact]
     public async Task Unlisted_id_is_refused()
     {
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
         var ctx = Context("""{"sessionId":"ses_9","text":"hi"}""");
-        await OpenCodeChat.ChatRoute(ctx, Config(chat: true), default);
-        Assert.Contains("\"code\":\"no-session\"", BodyOf(ctx));
-        Assert.Single(fake.Calls); // the session list, and nothing else
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"no-session\"", BodyOf(ctx));
+        Assert.Empty(fake.Calls);
     }
 
-    /// <summary>A listed id streams the reply: the prompt is queued and the assistant's text arrives as delta, done.</summary>
+    /// <summary>A listed id queues the prompt and answers ok:true; the prompt body carries the text.</summary>
     [Fact]
-    public async Task Listed_id_streams_the_reply()
+    public async Task Listed_id_answers_ok()
     {
         var fake = new FakeOpenCode();
         OpenCodeChat.TestSend = fake.Handle;
-        fake.Messages = () => JsonSerializer.Serialize(new
-        {
-            data = new[]
-            {
-                new
-                {
-                    id = "msg_1", type = "assistant", finish = "stop",
-                    time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 5000 },
-                    content = new[] { new { type = "text", text = "Hello!" } },
-                },
-            },
-        });
         var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
-        await OpenCodeChat.ChatRoute(ctx, Config(chat: true), default);
-        var body = BodyOf(ctx);
-        Assert.Contains("\"type\":\"delta\"", body);
-        Assert.Contains("Hello!", body);
-        Assert.Contains("\"type\":\"done\"", body);
-        Assert.Equal(3, fake.Calls.Count); // the session list, the prompt POST and the message read
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"ok\":true", BodyOf(ctx));
+        Assert.Single(fake.Calls); // only the prompt POST
+        Assert.Contains("hi", fake.PromptBody ?? "");
+    }
+
+    /// <summary>A prompt the service does not know answers not-found.</summary>
+    [Fact]
+    public async Task Prompt_not_found()
+    {
+        var fake = new FakeOpenCode();
+        OpenCodeChat.TestSend = fake.Handle;
+        fake.Prompt = new HttpResponseMessage(HttpStatusCode.NotFound);
+        var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"not-found\"", BodyOf(ctx));
+    }
+
+    /// <summary>A send that fails answers send-fail, not a crash.</summary>
+    [Fact]
+    public async Task Send_failure_answers_send_fail()
+    {
+        var fake = new FakeOpenCode();
+        OpenCodeChat.TestSend = fake.Handle;
+        fake.Throw = new HttpRequestException("down");
+        var ctx = Context("""{"sessionId":"ses_1","text":"hi"}""");
+        await OpenCodeChat.ChatRoute(ctx, Config(sessions: true, chat: true), Source("opencode:ses_1"), default);
+        Assert.Contains("\"error\":\"send-fail\"", BodyOf(ctx));
     }
 }

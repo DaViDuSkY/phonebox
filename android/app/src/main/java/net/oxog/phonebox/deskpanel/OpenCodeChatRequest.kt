@@ -15,9 +15,9 @@ object OpenCodeChatRequest {
         requestId in 1..MAX_REQUEST_ID &&
             pathAndQuery == "/api/opencode/chat" &&
             body.length <= MAX_BODY &&
-            timeout in 5000..900_000 // the agent's stream can run up to 15 min
+            timeout in 5000..30_000 // the prompt POST is short; the agent answers as soon as it holds the text
 
-    /** Script calling window.onOpencodeChatResult with the reply status and body. */
+    /** Script calling window.onOpencodeChatResult with the reply status and the single JSON body ({ok} or {error}). */
     fun resultScript(requestId: Int, status: Int, body: String): String =
         "window.onOpencodeChatResult && window.onOpencodeChatResult(" +
             JSONObject()

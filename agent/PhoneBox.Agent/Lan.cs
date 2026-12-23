@@ -207,6 +207,9 @@ public static class Lan
         // is sent as free text to the local Agent and then to this user's Home Assistant conversation API. /api/ha/test
         // stays local; this is the paired phone operation that needs the allow-list entry.
         || path == "/api/conversation/process"
+        // OpenCode chat send: the paired phone hands a prompt to the local OpenCode service. Only the phone's key opens
+        // it (browser panels are cut by the Origin check, the webhook key is not an IsWebhook path), never the URL body.
+        || path == "/api/opencode/chat"
         // the Synced lyrics widget: the playing track's lyrics (LRCLIB is asked only for a widget with its lookup on)
         || path == "/api/lyrics" || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
         // the Basalt widget: the engine's status and its own numbers (speed, slot and cache pressure, totals,

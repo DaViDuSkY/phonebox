@@ -34,6 +34,18 @@ public class AppApkOverLinkTests
         Assert.Equal(Lan.LanAccess.Denied, Lan.AuthorizeRequest(lan, "GET", "/api/app/apk", "https://evil.example", "Bearer phone-key", null));
     }
 
+    [Fact(DisplayName = "/api/opencode/chat is reachable from the phone with its own key only")]
+    public void OpencodeChatSendGate()
+    {
+        Assert.True(Lan.AllowedOverLan(new PathString("/api/opencode/chat")));
+        Assert.True(UsbLink.Allowed("POST", new PathString("/api/opencode/chat")));
+        var lan = new LanConfig { Enabled = true, Token = "phone-key", WebhookToken = "hook-key" };
+        Assert.False(Lan.IsWebhook("/api/opencode/chat"));
+        Assert.Equal(Lan.LanAccess.Phone, Lan.AuthorizeRequest(lan, "POST", "/api/opencode/chat", "", "Bearer phone-key", null));
+        Assert.Equal(Lan.LanAccess.Denied, Lan.AuthorizeRequest(lan, "POST", "/api/opencode/chat", "", "Bearer hook-key", null));
+        Assert.Equal(Lan.LanAccess.Denied, Lan.AuthorizeRequest(lan, "POST", "/api/opencode/chat", "https://evil.example", "Bearer phone-key", null));
+    }
+
     private static string Release(string ver, bool sums) => $$"""
         {
           "tag_name": "v{{ver}}",

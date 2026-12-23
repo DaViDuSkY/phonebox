@@ -2216,8 +2216,8 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         /**
-         * Starts a generic JSON POST for the OpenCode chat bridge and returns immediately.
-         * The result is delivered back to the panel with the request id after network I/O completes.
+         * Starts the OpenCode chat POST and returns immediately. The agent answers one short JSON body
+         * ({ok:true} or {error:"code"}); the whole answer is delivered back to the panel with the request id.
          */
         @JavascriptInterface
         fun postOpencodeChat(key: String, requestId: Int, pathAndQuery: String, body: String, timeout: Int): Boolean {
@@ -2236,7 +2236,7 @@ class MainActivity : Activity(), SensorEventListener {
                                 timeout,
                             )
                             val text = try {
-                                reply.body.bufferedReader(Charsets.UTF_8).use { it.readText().take(64 * 1024) }
+                                reply.body.bufferedReader(Charsets.UTF_8).use { it.readText() }
                             } catch (_: Exception) {
                                 ""
                             }
