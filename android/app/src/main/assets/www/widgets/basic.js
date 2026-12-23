@@ -1438,7 +1438,9 @@ W.codexbar = W.quotas;
 // The app answers window.onOpencodeChatResult({requestId, status, body}); the matching entry is resolved here.
 // The POST only hands the prompt over: the agent answers one JSON body, {ok:true} or {error:"code"} — no stream.
 const ocChatNativeRequests = new Map();
-let ocChatNativeRequestId = 0;
+// Ids stay unique across page reloads (the panel reloads when the computer changes), so an old
+// in-flight request can never resolve a newer one that reuses the same id.
+let ocChatNativeRequestId = Number(store.get('oc-req-seq', 0)) || 0;
 window.onOpencodeChatResult = (result) => {
   const requestId = Number(result?.requestId) || 0;
   const entry = ocChatNativeRequests.get(requestId);
@@ -1978,6 +1980,7 @@ W.sessions = {
             if (!bridge?.postOpencodeChat) throw new Error('Native bridge unavailable');
             // one JSON answer: {ok:true} when the prompt was handed over, {error:"code"} on a refusal
             const requestId = ++ocChatNativeRequestId;
+            store.set('oc-req-seq', ocChatNativeRequestId);
             pendingNative = requestId;
             const native = await new Promise((resolve, reject) => {
               ocChatNativeRequests.set(requestId, { resolve, reject });
