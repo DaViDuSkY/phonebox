@@ -137,7 +137,52 @@ test('switching a server to Unraid drops its user, and back to TrueNAS asks for 
   await expect(row(page).getByRole('textbox', { name: 'User' })).toHaveValue('');
 });
 
-test('the widget editor offers Docker only when the widget shows an Unraid server', async ({ page }) => {
+test('switching the NAS type follows the port only while it is a type default, and back', async ({ page }) => {
+  await open(page, config([{ name: 'NAS', host: '192.168.1.20', username: 'phonebox' }]));
+  const type = row(page).getByRole('combobox', { name: 'Server type' });
+  const port = row(page).locator('input[type="number"]');
+  await expect(port).toHaveValue('443');
+  // to Synology: the port still at TrueNAS's default follows to 5001
+  await type.selectOption('synology');
+  await expect(port).toHaveValue('5001');
+  // back to TrueNAS: the port still at Synology's default follows to 443 (the round trip leaves no 5001)
+  await type.selectOption('truenas');
+  await expect(port).toHaveValue('443');
+  // a port the user typed is theirs: a type change never overwrites it
+  await port.fill('8443');
+  await type.selectOption('synology');
+  await expect(port).toHaveValue('8443');
+  await type.selectOption('truenas');
+  await expect(port).toHaveValue('8443');
+  // a new row starts at its type's default
+  await page.locator('#truenasAdd').click();
+  const second = page.locator('#truenasServers .truenas-server').nth(1);
+  await second.getByRole('combobox', { name: 'Server type' }).selectOption('synology');
+  await expect(second.locator('input[type="number"]')).toHaveValue('5001');
+});
+
+test('a Synology row asks for a DSM password and its Test names DSM', async ({ page }) => {
+  await open(page, config([{ name: 'Syn', type: 'synology', host: '192.168.1.40', port: 5001, username: 'admin', fingerprint: OLD, apiKeySet: true }]));
+  await expect(row(page).getByRole('combobox', { name: 'Server type' })).toHaveValue('synology');
+  const key = row(page).locator('input[type="password"]');
+  await expect(key).toHaveValue('');
+  await expect(key).toHaveAttribute('placeholder', '••••••••');
+  await expect(row(page)).toContainText('Synology DSM 7 or later');
+  await expect(row(page)).toContainText('administrator account'); // DSM refuses these reads to a normal user
+  // the Test's answer names DSM, not TrueNAS
+  await page.evaluate(() => { window.__answer = { ok: true, errorKind: null, hostname: 'diskstation', version: '7.2.1-69057 Update 5' }; });
+  await testButton(page).click();
+  await expect(row(page).locator('.truenas-state')).toHaveText('Connected: diskstation, DSM 7.2.1-69057 Update 5. Save to keep the certificate.');
+  expect(await page.evaluate(() => window.__tests[0])).toMatchObject({ type: 'synology', host: '192.168.1.40', port: 5001, username: 'admin' });
+  // and so do its refusals: DSM has a password and an administrator, not an API key and a role
+  for (const [kind, text] of [['auth', /^DSM refused the password/], ['expired', /^The DSM password has expired/], ['role', /^DSM does not let this account read the server/]]) {
+    await page.evaluate((k) => { window.__answer = { ok: false, errorKind: k }; }, kind);
+    await testButton(page).click();
+    await expect(row(page).locator('.truenas-state')).toHaveText(text);
+  }
+});
+
+test('the widget editor offers Alerts for a Synology server only before one exists, and Docker only for Unraid', async ({ page }) => {
   await page.goto('/panel/style.css');
   await page.evaluate((c) => localStorage.setItem('pb-demo-config', JSON.stringify(c)),
     { ...config([{ name: 'NAS', host: '192.168.1.20', port: 443, username: 'u' }, { name: 'Tower', type: 'unraid', host: '192.168.1.30', port: 443 }]),
@@ -159,4 +204,19 @@ test('the widget editor offers Docker only when the widget shows an Unraid serve
   await server.blur();
   await expect(inspector.locator('.field', { has: page.getByText('Show', { exact: true }) }).locator('select option'))
     .toHaveText(['Overview', 'Pools', 'Alerts', 'Disks', 'Docker']);
+  // a Synology first server: no Alerts in the list (its API has no alerts to read)
+  await page.evaluate((c) => localStorage.setItem('pb-demo-config', JSON.stringify(c)),
+    { ...config([{ name: 'Syn', type: 'synology', host: '192.168.1.40', port: 5001 }, { name: 'NAS', host: '192.168.1.20', port: 443, username: 'u' }]),
+      pages: [{ id: 'one', title: 'One', widgets: [] }] });
+  // the page's in-memory config is still the old one: a reload is what makes the new servers live
+  await page.reload();
+  await page.waitForFunction(() => cfg && cfg.pages && cfg.trueNas.servers[0].type === 'synology');
+  await page.evaluate(() => {
+    const p = curPage();
+    p.widgets.push({ id: 'nas-syn', type: 'truenas', x: 0, y: 0, w: 6, h: 3, options: {} });
+    selWidget = p.widgets.length - 1;
+    renderInspector();
+  });
+  await expect(inspector.locator('.field', { has: page.getByText('Show', { exact: true }) }).locator('select option'))
+    .toHaveText(['Overview', 'Pools', 'Disks']);
 });

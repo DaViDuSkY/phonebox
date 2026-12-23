@@ -1,0 +1,170 @@
+{
+  "SYNO.DSM.Info": {
+    "model": "DS918+",
+    "ram": 4096,
+    "serial": "REMOVED000",
+    "temperature": 40,
+    "temperature_warn": false,
+    "time": "Sun Mar 29 19:33:41 2020",
+    "uptime": 155084,
+    "version": "24922",
+    "version_string": "DSM 7.0-41222"
+  },
+  "SYNO.Core.System.Utilization": {
+    "cpu": {
+      "15min_load": 51,
+      "1min_load": 37,
+      "5min_load": 33,
+      "device": "System",
+      "other_load": 3,
+      "system_load": 2,
+      "user_load": 4
+    },
+    "disk": {
+      "disk": [
+        {
+          "device": "sdc",
+          "display_name": "Drive 3",
+          "read_access": 3,
+          "read_byte": 55261,
+          "type": "internal",
+          "utilization": 12,
+          "write_access": 15,
+          "write_byte": 419425
+        }
+      ],
+      "total": {
+        "device": "total",
+        "read_access": 9,
+        "read_byte": 175057,
+        "utilization": 10,
+        "write_access": 44,
+        "write_byte": 1249878
+      }
+    },
+    "memory": {
+      "avail_real": 156188,
+      "avail_swap": 4146316,
+      "buffer": 15172,
+      "cached": 2764756,
+      "device": "Memory",
+      "memory_size": 4194304,
+      "real_usage": 24,
+      "si_disk": 0,
+      "so_disk": 0,
+      "swap_usage": 6,
+      "total_real": 3867268,
+      "total_swap": 4415404
+    },
+    "network": [
+      { "device": "total", "rx": 109549, "tx": 45097 },
+      { "device": "eth0", "rx": 109549, "tx": 45097 },
+      { "device": "eth1", "rx": 0, "tx": 0 }
+    ],
+    "time": 1585503221
+  },
+  "SYNO.Storage.CGI.Storage": {
+    "disks": [
+      {
+        "adv_status": "normal",
+        "container": { "order": 0, "str": "DS918+", "type": "internal" },
+        "device": "/dev/sda",
+        "diskType": "SATA",
+        "firm": "SC60",
+        "has_system": true,
+        "id": "sda",
+        "longName": "Drive 1",
+        "model": "ST4000VN008-2DR166",
+        "name": "Drive 1",
+        "num_id": 1,
+        "overview_status": "normal",
+        "size_total": "4000787030016",
+        "smart_status": "normal",
+        "status": "normal",
+        "temp": 24,
+        "vendor": "Seagate"
+      },
+      {
+        "adv_status": "normal",
+        "container": { "order": 1, "str": "DS918+", "type": "internal" },
+        "device": "/dev/sdb",
+        "diskType": "SATA",
+        "firm": "SC60",
+        "has_system": true,
+        "id": "sdb",
+        "longName": "Drive 2",
+        "model": "ST4000VN008-2DR166",
+        "name": "Drive 2",
+        "num_id": 2,
+        "overview_status": "normal",
+        "size_total": "4000787030016",
+        "smart_status": "normal",
+        "status": "normal",
+        "temp": 25,
+        "vendor": "Seagate"
+      },
+      {
+        "adv_status": "normal",
+        "container": { "order": 2, "str": "DS918+", "type": "internal" },
+        "device": "/dev/sdc",
+        "diskType": "SATA",
+        "firm": "SC60",
+        "has_system": true,
+        "id": "sdc",
+        "longName": "Drive 3",
+        "model": "ST4000VN008-2DR166",
+        "name": "Drive 3",
+        "num_id": 3,
+        "overview_status": "normal",
+        "size_total": "4000787030016",
+        "smart_status": "normal",
+        "status": "normal",
+        "temp": 26,
+        "vendor": "Seagate"
+      }
+    ],
+    "env": {
+      "model_name": "DS918+",
+      "ram_size": 4,
+      "status": { "system_crashed": false, "system_need_repair": false }
+    },
+    "storagePools": [
+      {
+        "cacheStatus": "",
+        "container": "internal",
+        "deploy_path": "volume_1",
+        "desc": "Located on Storage Pool 1, RAID 5",
+        "device_type": "raid_5",
+        "disk_failure_number": 0,
+        "disks": ["sda", "sdb", "sdc"],
+        "id": "reuse_1",
+        "is_writable": true,
+        "raidType": "single",
+        "size": { "total": "38378964738048", "used": "26724878606336" },
+        "space_path": "/dev/md2",
+        "status": "normal"
+      }
+    ],
+    "volumes": [
+      {
+        "container": "internal",
+        "desc": "Located on Storage Pool 1, RAID 5",
+        "device_type": "shr_with_2_disk_protect",
+        "disks": [],
+        "fs_type": "btrfs",
+        "id": "volume_1",
+        "is_writable": true,
+        "raidType": "multiple",
+        "size": {
+          "free_inode": "0",
+          "total": "38378964738048",
+          "total_device": "39978088267776",
+          "total_inode": "0",
+          "used": "26724878606336"
+        },
+        "status": "normal",
+        "vol_path": "/volume1"
+      }
+    ]
+  }
+}

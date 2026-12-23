@@ -10,12 +10,19 @@ import { agentPictures, every } from './helpers.js';
 // (space, layout, errors, the last scrub or parity check), the alerts, the disks (their temperatures as the server keeps
 // them: nothing here wakes a disk) or, for Unraid, the Docker containers.
 
-const ERRORS = ['network', 'notLocal', 'auth', 'expired', 'role', 'pinChanged', 'tls', 'notTrueNas', 'version', 'config'];
+const ERRORS = ['network', 'notLocal', 'auth', 'expired', 'session', 'role', 'pinChanged', 'tls', 'notTrueNas', 'version', 'config', 'blocked'];
 /** An Unraid server has its own words where the two differ (its key, its role, its API, its Strict mode). */
 const UNRAID_ERRORS = ['network', 'auth', 'role', 'notUnraid', 'strict', 'config'];
 const err = (kind, type) => {
   const k = ['dns', 'refused', 'timeout'].includes(kind) ? 'network' : kind;
   if (type === 'unraid' && UNRAID_ERRORS.includes(k)) return t('w.truenas.unraid.err.' + k);
+  // a version error on a Synology server is the agent and DSM disagreeing, not a TrueNAS
+  // version's: the generic words would point a DSM user at a version they have not got
+  if (type === 'synology' && k === 'version') return t('w.truenas.err.blockedSynVersion');
+  // DSM signs in with an account's password, not with an API key and its role
+  if (type === 'synology' && k === 'auth') return t('w.truenas.err.synAuth');
+  if (type === 'synology' && k === 'expired') return t('w.truenas.err.synExpired');
+  if (type === 'synology' && k === 'role') return t('w.truenas.err.synRole');
   return t('w.truenas.err.' + (ERRORS.includes(k) ? k : 'other'));
 };
 
@@ -100,31 +107,33 @@ const opt = (el, p) => { if (el) el.dataset.p = p; return el; };
 /** A panel's top line: its icon, its grey label (or a name), and a figure or a chip on the right. */
 const top = (ico, label, right, cls = 'tn-k') => h('div', 'tn-top', icon(ico, 'tn-ico'), h('span', cls, label), right ?? null);
 
-/** How long a line goes back, and the longest wait between two readings (one every 5 s) it still joins, in ms. */
-const HISTORY = 300_000, GAP = 30_000;
+/** How long a line goes back, and the longest wait between two readings it still joins, in ms:
+ * a TrueNAS server answers every 5 s, a Synology one every 60 s (its poll is the agent's round). */
+const HISTORY = 300_000, GAP = 30_000, SYN_GAP = 120_000; // 60 s wait plus three 20 s DSM calls
 
 /**
- * Adds a reading to a server's last ones: those older than five minutes go, and after a gap (the widget was on another
- * page, or the server did not answer) the line starts again rather than join what it did not see.
+ * Adds a reading to a server's last ones: those older than five minutes go, and after a gap (the
+ * widget was on another page, or the server did not answer past its poll's wait) the line starts
+ * again rather than join what it did not see.
  */
-export function addReading(list, reading) {
+export function addReading(list, reading, gap = GAP) {
   const last = list.at(-1)?.at;
   if (last === reading.at) return list;
-  if (last != null && (reading.at < last || reading.at - last > GAP)) return [reading];
+  if (last != null && (reading.at < last || reading.at - last > gap)) return [reading];
   return [...list.filter((x) => reading.at - x.at <= HISTORY), reading];
 }
 
 /**
  * The last readings of a figure (key) as a line over a faint area, each placed by its time, the newest on the right; max
- * scales it (else its peak). Where the figure itself was missing for longer than GAP the line breaks.
+ * scales it (else its peak). Where the figure itself was missing for longer than the gap the line breaks.
  */
-export function spark(past, key, max, cls) {
+export function spark(past, key, max, cls, gap = GAP) {
   const v = past.filter((x) => x[key] != null);
   if (v.length < 2) return null;
   const NS = 'http://www.w3.org/2000/svg', peak = max || Math.max(...v.map((x) => x[key])) || 1, now = past.at(-1).at;
   const pts = v.map((x) => [100 - (now - x.at) / HISTORY * 100, 29 - Math.max(0, Math.min(1, x[key] / peak)) * 27]);
   const runs = [];
-  pts.forEach((p, i) => { if (i && v[i].at - v[i - 1].at <= GAP) runs.at(-1).push(p); else runs.push([p]); });
+  pts.forEach((p, i) => { if (i && v[i].at - v[i - 1].at <= gap) runs.at(-1).push(p); else runs.push([p]); });
   const joined = (run) => run.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
   const area = (run) => joined(run) + 'L' + run.at(-1)[0].toFixed(1) + ' 30L' + run[0][0].toFixed(1) + ' 30Z';
   const svg = document.createElementNS(NS, 'svg');
@@ -196,6 +205,9 @@ const SEV = { err: 0, warn: 1 };
 
 function overview(s, past = []) {
   const info = s.info || {};
+  // the server's own wait joins its readings: a Synology line spans its 60 s poll (SYN_GAP),
+  // a TrueNAS one its 5 s one (GAP)
+  const gap = s.type === 'synology' ? SYN_GAP : GAP;
   const rows = [head(s, info.hostname || s.name, tVersion(s))];
   if (s.state === 'error') rows.push(h('div', 'st-error', err(s.errorKind, s.type)));
   if (s.state !== 'connected' && !s.info) return h('div', 'kp-card tn-card', ...rows);
@@ -219,7 +231,7 @@ function overview(s, past = []) {
   const cpu = blk('tn-meter cpu' + (busy === 'warn' ? ' warn' : ''), 1,
     top('cpu', t('w.truenas.cpu'), live.cpuTemp != null ? h('span', 'tn-chip tn-s', icon('thermometer', 'tn-ico'), pcDeg(live.cpuTemp) + '°') : null),
     big(live.cpu != null ? Math.round(live.cpu) + '%' : '—'),
-    opt(spark(past, 'cpu', 100, busy), 8),
+    opt(spark(past, 'cpu', 100, busy, gap), 8),
     // the load over 1, 5 and 15 minutes, each against the number of cores
     load?.length === 3 ? opt(h('div', 'tn-load', h('span', 'tn-k', tp('Load')), ...load.map((x) => h('span', 'tn-lv', h('b', null, x.toFixed(2)),
       info.cores ? gauge(x / info.cores * 100, x >= info.cores ? 'warn' : 'ok') : null))), 7) : null,
@@ -229,11 +241,11 @@ function overview(s, past = []) {
     mem != null ? stack([[(inUse - arc) / live.memTotal * 100, 'ok'], [arc / live.memTotal * 100, 'cache']]) : null,
     mem != null ? opt(h('div', 'tn-legend', h('span', 'tn-s ok', t('w.truenas.usedOf', { used: size(inUse), total: size(live.memTotal) })),
       live.arc != null ? h('span', 'tn-s cache', t('w.truenas.arc', { size: size(live.arc) })) : null), 6) : null,
-    opt(spark(past, 'mem', 100, 'ok'), 8));
+    opt(spark(past, 'mem', 100, 'ok', gap), 8));
   const net = blk('tn-meter net', 1, top('network', t('w.truenas.network')),
     h('div', 'tn-rates', h('div', 'tn-rate', icon('arrow-down', 'tn-ico'), big(live.rx != null ? rx + ' ' + rxUnit : '—')),
       h('div', 'tn-rate', icon('arrow-up', 'tn-ico'), big(live.tx != null ? tx + ' ' + txUnit : '—'))),
-    opt(spark(past, 'rx', 0, 'run'), 8));
+    opt(spark(past, 'rx', 0, 'run', gap), 8));
   // a tall tile shows each pool too, the first ones to go when it is not
   const pools = (s.pools || []).map((p, i) => {
     const used = pct(p.used, p.size);
@@ -250,7 +262,7 @@ function overview(s, past = []) {
   // the agent counts every alert; its list stops at 20 (an older agent sends only the list)
   const look = s.alerts ? s.alerts.filter((a) => LEVEL[a.level]) : null;
   const looks = s.alertCount?.look ?? look?.length, notices = s.alertCount?.notices ?? (look ? s.alerts.length - look.length : 0);
-  const disks = s.disks || [], heats = disks.map(tClass);
+  const disks = s.disks || [], heats = disks.map((d) => tClass(d, s.type));
   const temps = disks.map((d) => d.temp).filter((c) => c != null), hottest = temps.length ? Math.max(...temps) : null;
   const shared = [
     blk('tn-meter space' + (full ? ' warn' : ''), 1, top('hard-drive', t('w.truenas.unraid.space')), big(space != null ? space + '%' : '—'),
@@ -269,8 +281,8 @@ function overview(s, past = []) {
 /** A pool's layout: "RAIDZ1, 4 disks", or a single disk. */
 const layoutOf = (p) => (p.disks > 1 ? t('w.truenas.disks', { layout: p.layout || '', n: p.disks }) : p.layout === 'DISK' || p.disks === 1 ? t('w.truenas.single') : p.layout);
 
-/** "TrueNAS 25.04.2.6", as the Unraid views say "Unraid 7.2.0". */
-const tVersion = (s) => (s.info?.version ? 'TrueNAS ' + s.info.version : '');
+/** "TrueNAS 25.04.2.6", as the Unraid views say "Unraid 7.2.0"; DSM's version already says "DSM". */
+const tVersion = (s) => (s.info?.version ? (s.type === 'synology' ? '' : 'TrueNAS ') + s.info.version : '');
 
 function pool(p, small, chip) {
   const used = pct(p.used, p.size), layout = layoutOf(p);
@@ -292,7 +304,7 @@ function pools(s) {
   const rows = [head(s, info.hostname || s.name, tVersion(s))];
   if (s.state === 'error') rows.push(h('div', 'st-error', err(s.errorKind, s.type)));
   // the hottest of each pool's disks, when the server gave their temperatures
-  const tHeat = (d) => ({ err: 'err', warn: 'warn' })[tClass(d)] || '';
+  const tHeat = (d) => ({ err: 'err', warn: 'warn' })[tClass(d, s.type)] || '';
   const all = [...(s.pools || []).map((p) => [p, false]), ...(s.boot ? [[{ ...s.boot, name: t('w.truenas.boot') }, true]] : [])];
   const list = all.map(([p, small]) => pool(p, small, small ? null : hotChip((s.disks || []).filter((d) => d.pool === p.name), tHeat)));
   if (list.length) rows.push(h('div', 'tn-pools', ...lookFirst(list, (i) => SEV[tone(all[i][0])])));
@@ -324,10 +336,14 @@ function alerts(s) {
 /** Warm and hot for a disk of this type, in °C: spinning disks run cooler than SSDs, NVMe drives hotter. */
 const LIMITS = { HDD: [45, 55], SSD: [60, 70], NVME: [70, 80] };
 
-/** How warm a TrueNAS disk runs for its kind: 'ok', 'warn', 'err', or 'unk' with no reading. */
-const tClass = (d) => {
+/** How warm a disk runs for its kind on this server: 'ok', 'warn', 'err', or 'unk' with no reading.
+ *  A Synology disk's type is its DSM class (e.g. SATA), unknown to the limits: DSM's own disks are
+ *  spinning ones, so they get the HDD limits. A TrueNAS disk of an unknown type is treated as an SSD:
+ *  its list names only what needs the cooler HDD numbers, so the warmer SSD ones are the safe guess. */
+const tClass = (d, type) => {
   // TrueNAS calls an NVMe drive an SSD: its device name tells it apart
-  const [warm, hot] = LIMITS[/^nvme/.test(d.name) ? 'NVME' : String(d.type || '').toUpperCase()] || LIMITS.SSD;
+  const [warm, hot] = LIMITS[/^nvme/.test(d.name) ? 'NVME' : String(d.type || '').toUpperCase()]
+    || (type === 'synology' ? LIMITS.HDD : LIMITS.SSD);
   return d.temp == null ? 'unk' : d.temp >= hot ? 'err' : d.temp >= warm ? 'warn' : 'ok';
 };
 
@@ -338,7 +354,7 @@ function disks(s) {
   if (!list) { rows.push(h('div', 'tn-note', t('w.truenas.err.role'))); return h('div', 'kp-card tn-card', ...rows); }
   if (!list.length) { rows.push(h('div', 'tn-note', t('w.truenas.noDisks'))); return h('div', 'kp-card tn-card', ...rows); }
   const deg = (c) => (c == null ? '—' : pcDeg(c) + degUnit());
-  const clsOf = tClass;
+  const clsOf = (d) => tClass(d, s.type);
   rows.push(h('div', 'tn-grid tn-disks', ...lookFirst(list.map((d) => {
     const cls = clsOf(d);
     const sub = [d.model, d.size ? size(d.size) : null].filter(Boolean).join(' · ');
@@ -651,7 +667,8 @@ W.truenas = {
         const l = s.live;
         if (!l?.at) { past.delete(s.name); continue; } // the live figures stopped: so do their lines
         past.set(s.name, addReading(past.get(s.name) || [], { at: l.at, cpu: l.cpu, rx: l.rx,
-          mem: l.memTotal && l.memAvailable != null ? pct(l.memTotal - l.memAvailable, l.memTotal) : null }));
+          mem: l.memTotal && l.memAvailable != null ? pct(l.memTotal - l.memAvailable, l.memTotal) : null },
+          s.type === 'synology' ? SYN_GAP : GAP));
       }
     };
     const render = () => {
@@ -660,8 +677,10 @@ W.truenas = {
       const servers = data?.servers || [];
       const want = String(o.server || '').trim().toLowerCase();
       const s = want ? servers.find((x) => x.name.toLowerCase() === want) : servers[0];
-      // a TrueNAS overview's lines move on with each reading, also one with the same figures
-      const seen = s && !['pools', 'alerts', 'disks'].includes(o.show) ? past.get(s.name)?.at(-1)?.at : null;
+      // a TrueNAS overview's lines move on with each reading, also one with the same figures;
+      // a Synology alerts view draws the overview too (its API has no alerts), so its lines move the same way
+      const seen = s && (!['pools', 'alerts', 'disks'].includes(o.show) || (s.type === 'synology' && o.show === 'alerts'))
+        ? past.get(s.name)?.at(-1)?.at : null;
       const key = JSON.stringify([data, failed, o.show, o.server, seen, Math.floor(Date.now() / 60000)],
         (k, v) => (k === 'at' || k === 'updated' || k === 'uptimeAt' ? undefined : v));
       if (key === lastKey) return;
@@ -669,9 +688,12 @@ W.truenas = {
       if (!data) { box.replaceChildren(h('div', 'empty', t(failed ? 'w.unavailable' : 'w.loading'))); return; }
       if (!data.enabled) { box.replaceChildren(h('div', 'empty', t('w.truenas.turnOn'))); return; }
       if (!s) { box.replaceChildren(h('div', 'empty', t(want ? 'w.truenas.notFound' : 'w.truenas.none'))); return; }
-      // the type picks the drawing; Docker is an Unraid view, and anything else a view does not know is the overview
+      // the type picks the drawing; Docker is an Unraid view, and anything else a view does not know
+      // is the overview — an alerts view on a Synology server too: its API has no alerts, so an
+      // empty list (or a "role" note) would read like a permissions problem when none can fix it
       view = s.type === 'unraid'
         ? { pools: uPools, alerts: uAlerts, disks: uDisks, docker: uDocker }[o.show]?.(s) || uOverview(s)
+        : s.type === 'synology' && o.show === 'alerts' ? overview(s, past.get(s.name))
         : { pools, alerts, disks }[o.show]?.(s) || overview(s, past.get(s.name));
       // a request that failed keeps the last answer on screen, and says how old it is
       box.replaceChildren(...[failed && okAt ? h('div', 'st-error', t('w.klipper.stale', { age: ago(okAt) })) : null, view].filter(Boolean));

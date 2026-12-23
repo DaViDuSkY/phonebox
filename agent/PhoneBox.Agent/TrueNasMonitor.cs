@@ -38,7 +38,7 @@ public sealed record TrueNasDisk(string Name, string? Type, string? Model, long?
 /// The server from <c>system.info</c>: its name, version and uptime (as of <paramref name="UptimeAt"/>, unix ms, so the
 /// phone counts on), the CPU model, the thread count and the load averages. The serial number and the license are left out.
 /// </summary>
-public sealed record TrueNasInfo(string? Hostname, string? Version, double? UptimeSec, long UptimeAt, string? Model, int? Cores, double[]? Load);
+public sealed record TrueNasInfo(string? Hostname, string? Version, double? UptimeSec, long UptimeAt, string? Model, int? Cores, double[]? Load, double? Temp = null);
 
 /// <summary>
 /// One pool: its health, the space used out of the usable space (from its root dataset, as the TrueNAS web interface shows
@@ -577,6 +577,9 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
     internal TimeSpan ConfigCheck { get; init; } = TimeSpan.FromSeconds(1);
     /// <summary>A live figure older than this is left out: the subscription stopped sending.</summary>
     internal TimeSpan LiveStale { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>A Synology's live figures are read once a round (DSM pushes nothing), so their
+    /// freshness window is the whole polling interval, not the WebSocket's 30 seconds.</summary>
+    internal TimeSpan LiveStaleSynology { get; init; } = TimeSpan.FromSeconds(180);
     internal Func<string, CancellationToken, Task<IPAddress[]>> Resolve { get; init; } = Dns.GetHostAddressesAsync;
 
     /// <summary>The widget's answer: every server in the settings, in their order.</summary>
@@ -602,7 +605,10 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
         // the server's address or key changed and the old link isn't replaced yet: what it read is another server's
         if (link.Signature != Signature(s)) return new TrueNasServerStatus(s.Name!, type, Connecting, null, null, null, null, null, null);
         var at = Interlocked.Read(ref link.Updated);
-        var live = link.Live is { } l && now - l.At <= LiveStale.TotalMilliseconds ? l : null;
+        // a TrueNAS pushes its live figures a few seconds apart (stale after 30 s); Synology is read
+        // once a round, so its figures stay valid for the whole interval (stale after 180 s)
+        var stale = type == TrueNasConfig.SynologyType ? LiveStaleSynology.TotalMilliseconds : LiveStale.TotalMilliseconds;
+        var live = link.Live is { } l && now - l.At <= stale ? l : null;
         return new TrueNasServerStatus(s.Name!, type, link.State, link.ErrorKind, at > 0 ? at : null, link.Info, link.Pools, link.Boot, live,
             link.Alerts, link.Disks, link.AlertCount);
     }
@@ -622,12 +628,20 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
         {
             var want = (w.Str("server") ?? "").Trim();
             var s = want.Length == 0 ? servers[0] : servers.FirstOrDefault(x => string.Equals(x.Name, want, StringComparison.OrdinalIgnoreCase));
-            // each reader speaks to the servers of its own type
-            if (s is null || TrueNasConfig.CleanType(s.Type) != type) continue;
-            // as the phone draws it: anything it does not know (Docker on a TrueNAS server) is the overview
+            // each reader speaks to the servers of its own kind: the Unraid reader an Unraid server,
+            // the TrueNAS reader a TrueNAS or a Synology one (it runs both readers)
+            if (s is null) continue;
+            var unraid = TrueNasConfig.CleanType(s.Type) == TrueNasConfig.UnraidType;
+            if (unraid != (type == TrueNasConfig.UnraidType)) continue;
+            // as the phone draws it: anything it does not know (Docker on a TrueNAS server) is the overview,
+            // and an alerts view on a Synology server too: its API has no alerts to read, so the view shows
+            // the overview rather than an empty alerts list that would read like a permissions problem
+            var synology = TrueNasConfig.CleanType(s.Type) == TrueNasConfig.SynologyType;
             var view = w.Str("show") switch
             {
-                "pools" => Views.Pools, "alerts" => Views.Alerts, "disks" => Views.Disks,
+                "pools" => Views.Pools,
+                "disks" => Views.Disks,
+                "alerts" when !synology => Views.Alerts,
                 "docker" when type == TrueNasConfig.UnraidType => Views.Docker,
                 _ => Views.Overview,
             };
@@ -679,6 +693,7 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
     /// <summary>One server: connect, log in, read every minute until the connection drops; wait longer each time it fails.</summary>
     private async Task RunAsync(TrueNasServer s, Link link, CancellationToken ct)
     {
+        if (TrueNasConfig.CleanType(s.Type) == TrueNasConfig.SynologyType) { await RunSynologyAsync(s, link, ct); return; }
         var live = link.Shows.HasFlag(Views.Overview);
         var wait = FirstRetry;
         while (!ct.IsCancellationRequested)
@@ -732,6 +747,102 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
         }
     }
 
+    /// <summary>One Synology server: connect, log in, read every minute until the connection drops; wait longer each time it fails.</summary>
+    private async Task RunSynologyAsync(TrueNasServer s, Link link, CancellationToken ct)
+    {
+        var wait = FirstRetry;
+        var sessionRetries = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (s.Fingerprint is null || s.Username is null || s.ApiKey is null) throw new SynologyFailure("config");
+                link.State = Connecting;
+                var trust = new SynologyRpc.Trust();
+                await using var rpc = await SynologyRpc.ConnectAsync(s, Resolve, trust, ct);
+                var reported = link.ErrorKind is not null;
+                while (!ct.IsCancellationRequested)
+                {
+                    await ReadSynologyAsync(rpc, link, ct);
+                    if (reported) { log.LogInformation("Synology server {Name}: connected", s.Name); reported = false; }
+                    link.ErrorKind = null;
+                    link.State = Connected;
+                    wait = FirstRetry;
+                    sessionRetries = 0; // a read through: the session holds again
+                    await Task.Delay(PollEvery, ct);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (SynologyFailure f) when (f.Kind == "session" && sessionRetries < 3)
+            {
+                // a session DSM has closed ("session"): sign in again at once, as PRIVACY.md says;
+                // a few rounds in a row means something else is wrong, and the backoff below takes over
+                sessionRetries++;
+                if (link.ErrorKind != "session") log.LogInformation("Synology server {Name}: session", s.Name);
+            }
+            catch (Exception e)
+            {
+                var kind = e is SynologyFailure f ? f.Kind : "other";
+                if (link.ErrorKind != kind) log.LogInformation("Synology server {Name}: {Kind}", s.Name, kind);
+                link.ErrorKind = kind;
+                link.State = Error;
+                link.Live = null;
+                // a blocked address or account (DSM's 407 and 411) only locks harder if the agent
+                // keeps signing in: the polling stops here until the operator steps in — disabling
+                // the read, removing the widget or saving another account starts a fresh run
+                if (kind == "blocked") return;
+                // a refused, expired login, a changed certificate or a bad config will not fix itself soon
+                var lasting = kind is "auth" or "expired" or "pinChanged" or "config";
+                try { await Task.Delay(lasting ? MaxRetry : wait, ct); } catch (OperationCanceledException) { return; }
+                if (!lasting) wait = TimeSpan.FromMilliseconds(Math.Min(MaxRetry.TotalMilliseconds, wait.TotalMilliseconds * 2));
+            }
+        }
+    }
+
+    /// <summary>
+    /// One round of Synology reads: system info, utilization, and one storage reply that carries the
+    /// volumes and the disks both (DSM lists the disks in it, not in an API of its own).
+    /// </summary>
+    private static async Task ReadSynologyAsync(SynologyRpc rpc, Link link, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        // System info: SYNO.DSM.Info (its model, version and uptime; no host name in it)
+        TrueNasInfo? info = null;
+        try
+        {
+            info = SynologyReport.Info(await rpc.CallAsync("SYNO.DSM.Info", 2, "getinfo", "/webapi/entry.cgi", null, ct), now);
+            link.Info = info;
+        }
+        catch (SynologyFailure f) when (Optional(f)) { link.Info = null; }
+
+        // Utilization: SYNO.Core.System.Utilization (its temperature is the machine's, in SYNO.DSM.Info).
+        // Version 1: DSM 7.4.1 answers error 104 to version 2 (and 7.2 takes both), and the reply's
+        // shape is the same, so the older version works for every DSM
+        try
+        {
+            var util = await rpc.CallAsync("SYNO.Core.System.Utilization", 1, "get", "/webapi/entry.cgi", null, ct);
+            var live = SynologyReport.Live(util, now);
+            // the utilization says nothing of the temperature; the info reply just did
+            link.Live = live is null ? null : live with { CpuTemp = info?.Temp ?? live.CpuTemp };
+        }
+        catch (SynologyFailure f) when (Optional(f)) { link.Live = null; }
+
+        // Storage: SYNO.Storage.CGI.Storage load_info, the volumes and the disks in one reply.
+        // A disks view only asks for them to be shown: the same reply already carries both, so the
+        // pools and the disks go up together, and a pools-only round reads nothing extra
+        try
+        {
+            var storage = await rpc.CallAsync("SYNO.Storage.CGI.Storage", 1, "load_info", "/webapi/entry.cgi", null, ct);
+            var (pools, disks) = SynologyReport.Storage(storage);
+            link.Pools = pools.Count > 0 ? pools : null;
+            link.Disks = disks.Count > 0 && (link.Shows.HasFlag(Views.Disks) || link.Shows.HasFlag(Views.Overview)) ? disks : null;
+        }
+        catch (SynologyFailure f) when (Optional(f)) { link.Pools = null; link.Disks = null; }
+
+        Interlocked.Exchange(ref link.Updated, now);
+    }
+
     /// <summary>
     /// The disks and the last hour of their <c>disktemp</c> graph, which smartd fills in on its own schedule. Never
     /// <c>disk.temperatures</c> or another SMART query: those can wake a sleeping disk.
@@ -767,9 +878,14 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
 
     /// <summary>
     /// An optional read that may be left out: one the key's role may not make or this version does not have. A lost
-    /// connection or a timeout is not: it fails the round, which is then retried.
+    /// connection, a timeout or a login is not: it fails the round, which is then retried.
     /// </summary>
-    private static bool Optional(TrueNasFailure f) => f.Kind is "role" or "version";
+    private static bool Optional(Exception e) => e switch
+    {
+        TrueNasFailure f => f.Kind is "role" or "version",
+        SynologyFailure f => f.Kind is "role" or "version",
+        _ => false,
+    };
 
     /// <summary>
     /// One round of reads: the system, the pools with their root datasets' space, and the boot pool; the alerts when an
@@ -842,6 +958,7 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
     internal static async Task<TrueNasTestResult> TestAsync(TrueNasServer? s, CancellationToken ct, Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
     {
         if (s is null) return new(false, "config", null, null, null);
+        if (TrueNasConfig.CleanType(s.Type) == TrueNasConfig.SynologyType) return await TestSynologyAsync(s, ct, resolve);
         resolve ??= Dns.GetHostAddressesAsync;
         await TestGate.WaitAsync(ct);
         try
@@ -866,7 +983,7 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
     }
 
     /// <summary>
-    /// The first Test of a server with no pin, of either type: the TLS handshake only, to each local address in turn as the
+    /// The first Test of a server with no pin, of any type: the TLS handshake only, to each local address in turn as the
     /// pinned connection does, to read the certificate for the page to show and pin. Nothing is sent.
     /// </summary>
     internal static async Task<TrueNasTestResult> ReadPinAsync(TrueNasServer s, Func<string, CancellationToken, Task<IPAddress[]>> resolve, CancellationToken ct)
@@ -883,5 +1000,35 @@ public sealed class TrueNasMonitor(ConfigStore config, ILogger<TrueNasMonitor> l
         catch (KlipperMonitor.NotLocalException) { return new(false, "notLocal", null, null, null); }
         catch (SocketException) { return new(false, "dns", null, null, null); }
         catch (MqttFailure f) { return new(false, f.Kind, null, null, null); }
+    }
+
+    /// <summary>
+    /// Settings › Test for a Synology server. A server with no pin yet: only the TLS handshake, to read the certificate
+    /// for the page to show and pin; the key goes on the next Test, to that certificate only. With a pin: another
+    /// certificate is refused before anything is sent ("pinChanged", with its fingerprint); else the key logs in and
+    /// <c>SYNO.DSM.Info</c> answers the server's name and version.
+    /// </summary>
+    internal static async Task<TrueNasTestResult> TestSynologyAsync(TrueNasServer? s, CancellationToken ct, Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
+    {
+        if (s is null) return new(false, "config", null, null, null);
+        resolve ??= Dns.GetHostAddressesAsync;
+        await TestGate.WaitAsync(ct);
+        try
+        {
+            if (s.Fingerprint is null) return await ReadPinAsync(s, resolve, ct);
+            if (s.Username is null || s.ApiKey is null) return new(false, "config", null, null, null);
+            var trust = new SynologyRpc.Trust();
+            try
+            {
+                await using var rpc = await SynologyRpc.ConnectAsync(s, resolve, trust, ct);
+                var info = SynologyReport.Info(await rpc.CallAsync("SYNO.DSM.Info", 2, "getinfo", "/webapi/entry.cgi", null, ct), 0);
+                if (info is null) return new(false, "notTrueNas", null, null, null);
+                return new(true, null, trust.Seen, info.Hostname, info.Version);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (SynologyFailure f) { return new(false, f.Kind, f.Kind == "pinChanged" ? trust.Seen : null, null, null); }
+            catch (Exception e) { return new(false, SynologyRpc.KindOf(e, trust, s.Fingerprint), null, null, null); }
+        }
+        finally { TestGate.Release(); }
     }
 }

@@ -83,8 +83,8 @@ if ($Autostart) {
 $settingsUrl = 'http://127.0.0.1:8765'
 $portFile = Join-Path ([IO.Path]::GetTempPath()) ('phonebox-port-' + [guid]::NewGuid().ToString('N'))
 try {
-    # read to the end, so PowerShell waits for the agent (a Windows program) to exit; stderr lines are not errors here
-    $null = & { $ErrorActionPreference = 'Continue'; & $exe --print-install-dir --write-port $portFile 2>&1 }
+    # the pipe makes PowerShell wait for the agent (a Windows program) to exit; stderr lines are not errors here
+    & { $ErrorActionPreference = 'Continue'; & $exe --print-install-dir --write-port $portFile 2>&1 | Out-Null }
     $saved = @(Get-Content -LiteralPath $portFile -ErrorAction Stop) -match '^saved=\d+$'
     if ($saved) { $settingsUrl = 'http://127.0.0.1:' + ($saved[0] -replace '^saved=') }
 } catch {
@@ -97,9 +97,14 @@ Write-Host '==> Starting agent'
 $launchError = $null
 try { Start-Process $exe -WorkingDirectory $app } catch { $launchError = $_ }
 if (-not $launchError) {
-    Start-Sleep 2
-    try { Invoke-RestMethod "$settingsUrl/api/info" -TimeoutSec 5 | Out-Null; Write-Host "PhoneBox is running. Settings: $settingsUrl  (or the tray icon)" }
-    catch { Write-Warning "The agent did not respond; see $env:LOCALAPPDATA\PhoneBox\agent.log" }
+    # the first start of a new build can take several seconds; as many tries as setup.ps1
+    $up = $false
+    for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+        Start-Sleep -Milliseconds 700
+        try { Invoke-RestMethod "$settingsUrl/api/info" -TimeoutSec 2 | Out-Null; $up = $true } catch { }
+    }
+    if ($up) { Write-Host "PhoneBox is running. Settings: $settingsUrl  (or the tray icon)" }
+    else { Write-Warning "The agent did not respond; see $env:LOCALAPPDATA\PhoneBox\agent.log" }
 }
 
 if ($Apk) {

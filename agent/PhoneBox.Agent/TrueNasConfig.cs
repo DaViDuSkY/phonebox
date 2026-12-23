@@ -5,10 +5,9 @@ using System.Text.Json.Serialization;
 namespace PhoneBox.Agent;
 
 /// <summary>
-/// One TrueNAS SCALE server on the local network, read through its JSON-RPC API over a secure WebSocket
-/// (<c>wss://host:port/api/current</c>). The agent logs in with an API key of a read-only user and calls only methods that
-/// read; it never changes anything on the server. The address, the user name, the key and the pin stay on this computer:
-/// the phone gets the name only.
+/// One NAS server on the local network, read through its API. The agent logs in with an API key of a read-only user and
+/// calls only methods that read; it never changes anything on the server. The address, the user name, the key and the pin
+/// stay on this computer: the phone gets the name only.
 /// </summary>
 public sealed class TrueNasServer
 {
@@ -21,18 +20,15 @@ public sealed class TrueNasServer
     public string? Type { get; set; }
     /// <summary>The server's IP address or host name on the local network.</summary>
     public string? Host { get; set; }
-    /// <summary>The web interface's HTTPS port: 443 unless it was changed in System › General Settings › GUI.</summary>
+    /// <summary>The web interface's HTTPS port: the type's default (443, or 5001 for Synology) unless it was changed.</summary>
     [JsonConverter(typeof(TrueNasPortJsonConverter))]
-    public int Port { get; set; } = TrueNasConfig.DefaultPort;
-    /// <summary>
-    /// The TrueNAS user the API key belongs to: TrueNAS 25.04 asks for both when logging in with a key. An Unraid key needs
-    /// no user, so an Unraid server has none.
-    /// </summary>
+    public int Port { get; set; }
+    /// <summary>The NAS user the API key belongs to: a Synology server's login name (its password goes in the key).</summary>
     public string? Username { get; set; }
     /// <summary>The API key. Write-only: Settings gets "apiKeySet" instead.</summary>
     public string? ApiKey { get; set; }
     /// <summary>
-    /// The SHA-256 fingerprint of the server's certificate. A NAS usually has its self-signed "truenas_default" certificate,
+    /// The SHA-256 fingerprint of the server's certificate. A NAS usually has its self-signed certificate,
     /// which no system trust store can vouch for, so it is pinned: Settings › Test reads it from the server once and fills
     /// it in. The agent never sends the key without one.
     /// </summary>
@@ -48,10 +44,14 @@ public sealed class TrueNasConfig
     /// <summary>A handful is plenty; every server shown is its own connection.</summary>
     public const int MaxServers = 4;
     public const int DefaultPort = 443;
+    /// <summary>A Synology DSM server's web interface listens here (TrueNAS and Unraid on DefaultPort).</summary>
+    public const int SynologyPort = 5001;
     /// <summary>The server types this version reads; the first one is the default.</summary>
     public const string TrueNasType = "truenas";
     public const string UnraidType = "unraid";
-    internal static readonly string[] Types = [TrueNasType, UnraidType];
+    /// <summary>A Synology DSM server, whose login credential is a password (CleanSecret's rules).</summary>
+    public const string SynologyType = "synology";
+    internal static readonly string[] Types = [TrueNasType, UnraidType, SynologyType];
     /// <summary>The longest server name kept.</summary>
     internal const int MaxName = 40;
 
@@ -102,18 +102,17 @@ public sealed class TrueNasConfig
         var type = CleanType(s.Type);
         return new TrueNasServer
         {
-            Name = Clean(s.Name, MaxName),
             Type = type,
+            Name = Clean(s.Name, MaxName),
             Host = host,
-            Port = s.Port is > 0 and <= 65535 ? s.Port : DefaultPort,
-            Username = type == UnraidType ? null : CleanUser(s.Username),
-            ApiKey = CleanKey(s.ApiKey),
+            Port = s.Port is > 0 and <= 65535 ? s.Port : DefaultPortOf(type),
+            // the credentials: a Synology user and password keep their characters, a TrueNAS or Unraid
+            // user and key follow their own rules
+            Username = type == UnraidType ? null : type == SynologyType ? CleanDsmUser(s.Username) : CleanUser(s.Username),
+            ApiKey = type == SynologyType ? CleanSecret(s.ApiKey) : CleanKey(s.ApiKey),
             Fingerprint = MqttConfig.CleanFingerprint(s.Fingerprint),
         };
     }
-
-    /// <summary>The name a server with none gets on the phone: its product's.</summary>
-    internal static string DefaultName(string? type) => CleanType(type) == UnraidType ? "Unraid" : "TrueNAS";
 
     /// <summary>
     /// True for an address of Unraid's Strict mode (<c>&lt;ip&gt;.&lt;hash&gt;.myunraid.net</c>), which this version does not
@@ -126,6 +125,14 @@ public sealed class TrueNasConfig
     internal static string CleanType(string? text) =>
         Types.FirstOrDefault(t => string.Equals(t, text?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? TrueNasType;
 
+    /// <summary>The name a server with none gets on the phone: its product's.</summary>
+    internal static string DefaultName(string? type) =>
+        CleanType(type) switch { UnraidType => "Unraid", SynologyType => "Synology", _ => "TrueNAS" };
+
+    /// <summary>The HTTPS port a server of this kind starts at: Synology's DSM on 5001, the rest on 443.</summary>
+    internal static int DefaultPortOf(string? type) =>
+        CleanType(type) == SynologyType ? SynologyPort : DefaultPort;
+
     /// <summary>True for a typed IP address that is not on the local network (a name is checked when it connects).</summary>
     internal static bool IsPublicLiteral(string? host) => KlipperConfig.IsPublicLiteral(host);
 
@@ -136,11 +143,33 @@ public sealed class TrueNasConfig
         return u.Length is > 0 and <= 32 && u.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-') ? u : null;
     }
 
+    /// <summary>
+    /// A DSM account name: 1–64 characters, as DSM itself allows (its listed exclusions aside);
+    /// unlike a TrueNAS user name it may hold any other printable character, and non-ASCII ones.
+    /// </summary>
+    internal static string? CleanDsmUser(string? text)
+    {
+        var u = (text ?? "").Trim();
+        return u.Length is > 0 and <= 64 && !u.Any(ch => ch is ' ' or '"' or '\\' or ';' or '`' or '$' or '!' or '&' or '|' or '\'' or '*' or '<' or '>' or '?' or '(' or ')' or '[' or ']' or '{' or '}' || char.IsControl(ch)) ? u : null;
+    }
+
     /// <summary>An API key as TrueNAS makes them ("&lt;id&gt;-&lt;64 characters&gt;"): printable ASCII without spaces, up to 256.</summary>
     internal static string? CleanKey(string? text)
     {
         var k = text?.Trim();
         return string.IsNullOrEmpty(k) || k.Length > 256 || k.Any(ch => ch is <= ' ' or > '~') ? null : k;
+    }
+
+    /// <summary>
+    /// A DSM login credential: a password may hold any printable character, spaces inside it and
+    /// non-ASCII letters included (DSM accepts them, and the value is sent URL-encoded), so nothing is
+    /// trimmed away or rejected but control characters — the value sent as <c>passwd</c> is the one
+    /// entered.
+    /// </summary>
+    internal static string? CleanSecret(string? text)
+    {
+        var s = text ?? "";
+        return s.Length is > 0 and <= 256 && !s.Any(ch => char.IsControl(ch)) ? s : null;
     }
 
     private static string? Clean(string? text, int max)
@@ -196,10 +225,10 @@ public sealed class TrueNasConfig
 
     private static TrueNasServer? Stored(TrueNasServer s, TrueNasConfig stored)
     {
-        var host = MqttConfig.CleanHost(s.Host);
-        var port = s.Port is > 0 and <= 65535 ? s.Port : DefaultPort;
         var type = CleanType(s.Type);
-        var user = type == UnraidType ? null : CleanUser(s.Username);
+        var host = MqttConfig.CleanHost(s.Host);
+        var port = s.Port is > 0 and <= 65535 ? s.Port : DefaultPortOf(type);
+        var user = type == UnraidType ? null : type == SynologyType ? CleanDsmUser(s.Username) : CleanUser(s.Username);
         bool Same(TrueNasServer x) => x.Port == port && string.Equals(x.Host, host, StringComparison.OrdinalIgnoreCase)
             && string.Equals(x.Username, user, StringComparison.Ordinal) && CleanType(x.Type) == type;
         // names are unique, so two rows at one address are told apart by theirs; the address must still match. A renamed
@@ -212,8 +241,9 @@ public sealed class TrueNasConfig
 }
 
 /// <summary>
-/// A TrueNAS server's port: a whole number is kept (normalizing makes one out of range 443), and anything else (null, a
-/// string, a fraction) is 443, never an exception that would cost the rest of the settings file.
+/// A server's port: a whole number is kept, and anything else (null, a string, a fraction) is not one at all — 0, which
+/// Normalized turns into the type's default (443, or 5001 for Synology), never an exception that would cost the rest of
+/// the settings file.
 /// </summary>
 internal sealed class TrueNasPortJsonConverter : JsonConverter<int>
 {
@@ -223,7 +253,7 @@ internal sealed class TrueNasPortJsonConverter : JsonConverter<int>
     {
         if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var n)) return n;
         reader.Skip();
-        return TrueNasConfig.DefaultPort;
+        return 0; // not a port: Normalized makes one out of the server type's default
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
