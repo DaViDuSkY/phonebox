@@ -107,3 +107,20 @@ test('an error answer keeps the draft, an ok answer clears it', async ({ page })
   await expect(field).toHaveValue('');
   expect(await page.evaluate(() => window.__ocChatRequests.length)).toBe(2);
 });
+// Switching the computer reloads the panel while the app may still wait for an answer: a request of the new page must
+// not carry an id the old page used, or the old answer would count as the new one's.
+test('a request after a reload has an id of its own', async ({ page }) => {
+  const send = async () => {
+    await open(page, [session({ id: 'opencode:ses_id', tool: 'opencode', since: Date.now() })], { chat: true });
+    await ocRow(page).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.oc-field').fill('hello');
+    await dialog.locator('.oc-send').click();
+    await expect.poll(() => page.evaluate(() => window.__ocChatRequests.length)).toBe(1);
+    return page.evaluate(() => window.__ocChatRequests[0].requestId);
+  };
+  const before = await send(), after = await send();
+  expect(before).toBeGreaterThan(0);
+  expect(after).not.toBe(before);
+  expect(Math.max(before, after)).toBeLessThanOrEqual(1_000_000_000); // the app refuses a larger one
+});
