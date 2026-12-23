@@ -143,6 +143,25 @@ class MainActivity : Activity(), SensorEventListener {
             haVoiceRequests.clear()
         }
     }
+    private val chatRequestGate = Any()
+    private val chatRequests = mutableMapOf<Int, Future<*>>()
+    private val chatExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "opencode-chat-request").apply { isDaemon = true }
+    }
+
+    private fun cancelChatRequest(requestId: Int) {
+        if (requestId <= 0) return
+        synchronized(chatRequestGate) {
+            chatRequests.remove(requestId)?.cancel(true)
+        }
+    }
+
+    private fun cancelChatRequests() {
+        synchronized(chatRequestGate) {
+            chatRequests.values.forEach { it.cancel(true) }
+            chatRequests.clear()
+        }
+    }
     @Volatile private var resumed = false
     /** Safe graphics (see [SafeGraphics]): decided at the start of onCreate, changed by the owner through the bridge. */
     @Volatile private var graphicsState = SafeGraphics.State()
@@ -1242,6 +1261,7 @@ class MainActivity : Activity(), SensorEventListener {
         }
         dismissFullscreenView()
         cancelHaVoiceRequests()
+        cancelChatRequests()
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
         AppBadges.onChange = null
@@ -1265,6 +1285,7 @@ class MainActivity : Activity(), SensorEventListener {
         panelInFront = false
         dismissFullscreenView(restoreFocus = false)
         cancelHaVoiceRequests()
+        cancelChatRequests()
         haVoiceExecutor.shutdownNow()
         PhoneMediaMonitor.onChange = null
         AppBadges.onChange = null
@@ -2192,6 +2213,68 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun cancelHaVoice(key: String, requestId: Int) {
             if (ok(key)) cancelHaVoiceRequest(requestId)
+        }
+
+        /**
+         * Starts a generic JSON POST for the OpenCode chat bridge and returns immediately.
+         * The result is delivered back to the panel with the request id after network I/O completes.
+         */
+        @JavascriptInterface
+        fun postOpencodeChat(key: String, requestId: Int, pathAndQuery: String, body: String, timeout: Int): Boolean {
+            if (!ok(key) || destroyed || !resumed ||
+                !OpenCodeChatRequest.accepted(requestId, pathAndQuery, body, timeout)) return false
+
+            return try {
+                synchronized(chatRequestGate) {
+                    val future = chatExecutor.submit {
+                        try {
+                            val reply = link.request(
+                                "POST",
+                                pathAndQuery,
+                                body.toByteArray(Charsets.UTF_8),
+                                "application/json",
+                                timeout,
+                            )
+                            val text = try {
+                                reply.body.bufferedReader(Charsets.UTF_8).use { it.readText().take(64 * 1024) }
+                            } catch (_: Exception) {
+                                ""
+                            }
+
+                            val deliver = synchronized(chatRequestGate) {
+                                chatRequests.remove(requestId) != null
+                            }
+                            if (deliver && !destroyed && resumed) {
+                                val script = OpenCodeChatRequest.resultScript(requestId, reply.code, text)
+                                runOnUiThread {
+                                    if (!destroyed && resumed && hasWeb)
+                                        web.evaluateJavascript(script, null)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            val deliver = synchronized(chatRequestGate) {
+                                chatRequests.remove(requestId) != null
+                            }
+                            if (deliver && !destroyed && resumed) {
+                                val script = OpenCodeChatRequest.resultScript(requestId, 0, "")
+                                runOnUiThread {
+                                    if (!destroyed && resumed && hasWeb)
+                                        web.evaluateJavascript(script, null)
+                                }
+                            }
+                        }
+                    }
+                    chatRequests[requestId] = future
+                }
+                true
+            } catch (_: RejectedExecutionException) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun cancelOpencodeChat(key: String, requestId: Int) {
+            if (ok(key)) cancelChatRequest(requestId)
         }
 
         /** Optional TTS for the Home Assistant voice widget. No text is stored or logged. */

@@ -1384,6 +1384,9 @@ public sealed class OpenCodeConfig
     /// off until you turn it on.</summary>
     [JsonConverter(typeof(OptInBoolJsonConverter))]
     public bool ShareConversation { get; set; }
+    /// <summary>Let the phone send a prompt to an OpenCode session, off by default. Checked on every POST; the prompt
+    /// rides a JSON body (about 16 KB limit), never the URL.</summary>
+    public bool Chat { get; set; }
 }
 
 /// <summary>

@@ -424,6 +424,18 @@ app.Use(async (ctx, next) =>
 });
 app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
 
+// OpenCode chat for the panel, gated by the OpenCode switches (all off by default): the session list needs
+// OpenCode.Sessions, titles need ShareSessionTitles, the conversation needs ShareConversation, and sending a
+// prompt needs OpenCode.Chat. The prompt rides a JSON body (about 16 KB), never the URL; the session id must be
+// OpenCode's format and one the agent already lists. Errors are short codes the panel translates. The route
+// bodies live in OpenCodeChat so the tests can drive them with a fake service.
+app.MapGet("/api/opencode/sessions", async (HttpContext ctx, ConfigStore cfg, CancellationToken ct) =>
+    await OpenCodeChat.SessionsRoute(ctx, cfg, ct));
+app.MapGet("/api/opencode/messages", async (HttpContext ctx, string? sessionId, ConfigStore cfg, CancellationToken ct) =>
+    await OpenCodeChat.MessagesRoute(ctx, sessionId, cfg, ct));
+app.MapPost("/api/opencode/chat", async (HttpContext ctx, ConfigStore cfg, CancellationToken ct) =>
+    await OpenCodeChat.ChatRoute(ctx, cfg, ct));
+
 // Security: who may reach what, by the port a request came in on (local, the phone's USB tunnel, the optional Wi-Fi
 // port). See RequestGate.
 // The browser panel's paired browsers (browsers.json, see BrowserPanel.cs) and the names a browser may use for this
