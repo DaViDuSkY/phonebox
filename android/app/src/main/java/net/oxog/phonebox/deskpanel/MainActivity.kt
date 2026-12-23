@@ -165,20 +165,31 @@ class MainActivity : Activity(), SensorEventListener {
     /** Chat answers that arrived while the app was in the background: handed over on the next resume. */
     private val pendingChatResults = mutableListOf<String>()
     /**
-     * Hands a chat answer to the panel now; when the app is in the background the answer is held for the next
-     * resume, so a send that raced the background comes back with its real answer instead of leaving the
-     * panel's Send off until the session is opened again.
+     * Hands a chat answer to the panel: queued under the gate, then flushed when the app is resumed. A pause
+     * that lands between the queue and the flush re-queues, so a send that raced the background always comes
+     * back with its real answer instead of leaving the panel's Send off until the session is opened again.
      */
     private fun handOverChatResult(requestId: Int, status: Int, body: String) {
         val script = OpenCodeChatRequest.resultScript(requestId, status, body)
-        if (resumed && hasWeb && !destroyed) {
-            runOnUiThread {
-                if (!destroyed && resumed && hasWeb) web.evaluateJavascript(script, null)
-                else synchronized(chatRequestGate) { pendingChatResults.add(script) }
-            }
-        } else {
-            synchronized(chatRequestGate) { pendingChatResults.add(script) }
+        val deliverNow = synchronized(chatRequestGate) {
+            pendingChatResults.add(script)
+            resumed && hasWeb && !destroyed
         }
+        if (deliverNow) runOnUiThread { flushChatResults() }
+    }
+    /** Delivers every held chat answer; whatever cannot be delivered now (a pause landed first) is re-queued. */
+    private fun flushChatResults() {
+        val held = synchronized(chatRequestGate) {
+            val scripts = pendingChatResults.toList()
+            pendingChatResults.clear()
+            scripts
+        }
+        val requeue = mutableListOf<String>()
+        for (script in held) {
+            if (!destroyed && resumed && hasWeb) web.evaluateJavascript(script, null)
+            else requeue.add(script)
+        }
+        if (requeue.isNotEmpty()) synchronized(chatRequestGate) { pendingChatResults.addAll(requeue) }
     }
     @Volatile private var resumed = false
     /** Safe graphics (see [SafeGraphics]): decided at the start of onCreate, changed by the owner through the bridge. */
@@ -1237,12 +1248,7 @@ class MainActivity : Activity(), SensorEventListener {
         web.evaluateJavascript("window.onAppPause && window.onAppPause(false)", null) // the panel catches up at once
         // chat answers held while the app was in the background: handed over now, so the panel's Send comes
         // back with its answer instead of staying off until the session's details are opened again
-        val held = synchronized(chatRequestGate) {
-            val scripts = pendingChatResults.toList()
-            pendingChatResults.clear()
-            scripts
-        }
-        for (script in held) if (!destroyed && resumed && hasWeb) web.evaluateJavascript(script, null)
+        flushChatResults()
         notifySystemTheme(web) // the phone's light/dark setting may have changed meanwhile
         link.searchesAutomatically = true // the automatic Wi-Fi search runs from here only, while the panel is on screen
         stream.start()
